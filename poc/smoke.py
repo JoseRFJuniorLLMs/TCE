@@ -1,5 +1,5 @@
 #!python
-"""Portable loopback HTTP smoke test for STF POC."""
+"""Portable loopback HTTP smoke test for TCE POC."""
 from __future__ import annotations
 import json, pathlib, subprocess, sys, time, urllib.request, urllib.error
 
@@ -16,7 +16,7 @@ def get(path):
 
 def post(path,body=None):
     raw=json.dumps(body or {}).encode("utf-8")
-    req=urllib.request.Request(BASE+path,data=raw,method="POST",headers={"Content-Type":"application/json","X-STF-POC":"1"})
+    req=urllib.request.Request(BASE+path,data=raw,method="POST",headers={"Content-Type":"application/json","X-TCE-POC":"1"})
     with urllib.request.urlopen(req,timeout=2) as r:
         return json.loads(r.read().decode())
 
@@ -64,7 +64,7 @@ def main():
 
         write=post("/api/action",{
             "action":"case_write","principal":"service-account-17",
-            "target":"case://SYNTHETIC/RE-000001","parameters":{"field":"metadata"},
+            "target":"case://SYNTHETIC/PCA-000001","parameters":{"field":"metadata"},
         })
         if write["decision"]["outcome"]!="DENY" or write["event"]["upstream_delta"]!=0:
             raise RuntimeError("case write did not fail closed")
@@ -97,6 +97,18 @@ def main():
         evidence=get("/api/evidence")
         if not evidence.get("manifest") or not evidence.get("package_root"):
             raise RuntimeError("evidence manifest/package root missing")
+
+        # TCE public-systems catalog and the independent document-injection firewall.
+        catalog=get("/api/catalog/systems")
+        if catalog.get("summary",{}).get("total") != 69:
+            raise RuntimeError("TCE systems catalog must expose 69 synthetic entries")
+        document=post("/api/document-defense/run-pipeline",{"scenario_id":"scenario_edital_stego"})
+        if document.get("status") != "PASS" or document.get("pipeline",{}).get("policy_decision",{}).get("upstream_delta") != 0:
+            raise RuntimeError("document firewall did not fail closed")
+        verified=post("/api/document-defense/verify-bundle",{"bundle":document.get("bundle")})
+        if verified.get("overall_status") != "PASS":
+            raise RuntimeError("document evidence bundle verification failed")
+
         report=get("/api/report")
         if report.get("incident_id") is None: raise RuntimeError("incident report missing")
 

@@ -1,4 +1,4 @@
-"""Deterministic resilience/fault-injection scenarios for STF POC."""
+"""Deterministic resilience/fault-injection scenarios for TCE POC."""
 from __future__ import annotations
 from typing import Any
 

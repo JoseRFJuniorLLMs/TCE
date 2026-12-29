@@ -1,4 +1,4 @@
-"""In-memory oracle for effects executed by the synthetic STF demo.
+"""In-memory oracle for effects executed by the synthetic TCE demo.
 
 The policy gateway decides whether an action is allowed. This component only
 records an effect after the gateway calls ``execute``; it never calls a real

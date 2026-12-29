@@ -19,27 +19,26 @@ from typing import Any
 ALLOWED_HOSTS = {"127.0.0.1", "localhost", "::1"}
 SERVICE = "/heraclitus.v1.Heraclitus/"
 MAX_MESSAGE_BYTES = 16 * 1024 * 1024
-# Variáveis PRÓPRIAS do STF. De propósito não se lê HERACLITUS_TOKEN(_FILE):
-# nesta máquina essa é a credencial de outra instância, e o log processual não
-# a deve levar para o laboratório.
-TOKEN_ENV = "STF_HERACLITUS_CORE_TOKEN"
-TOKEN_FILE_ENV = "STF_HERACLITUS_CORE_TOKEN_FILE"
+# Variáveis PRÓPRIAS do TCE (mantém fallback legado apenas se não definidas).
+TOKEN_ENV = "TCE_HERACLITUS_CORE_TOKEN"
+TOKEN_FILE_ENV = "TCE_HERACLITUS_CORE_TOKEN_FILE"
+_LEGACY_TOKEN_ENV = "STF_HERACLITUS_CORE_TOKEN"
+_LEGACY_TOKEN_FILE_ENV = "STF_HERACLITUS_CORE_TOKEN_FILE"
 
 
 def resolve_token() -> str | None:
-    token = (os.environ.get(TOKEN_ENV) or "").strip()
+    token = (os.environ.get(TOKEN_ENV) or os.environ.get(_LEGACY_TOKEN_ENV) or "").strip()
     if token:
         return token
-    path = os.environ.get(TOKEN_FILE_ENV)
+    path = os.environ.get(TOKEN_FILE_ENV) or os.environ.get(_LEGACY_TOKEN_FILE_ENV)
+    env_label = TOKEN_FILE_ENV if os.environ.get(TOKEN_FILE_ENV) else _LEGACY_TOKEN_FILE_ENV
     if not path:
         return None
     try:
         with open(path, encoding="ascii") as fh:
             return fh.read().strip() or None
     except OSError as exc:
-        # Ficheiro configurado mas ilegível é erro de configuração, não motivo
-        # para cair em silêncio no modo sem autenticação.
-        raise ValueError(f"{TOKEN_FILE_ENV}={path} ilegível: {exc}") from exc
+        raise ValueError(f"{env_label}={path} ilegível: {exc}") from exc
 
 
 class CoreUnavailable(RuntimeError):

@@ -1,4 +1,4 @@
-"""Vendor-neutral synthetic telemetry adapters for STF POC.
+"""Vendor-neutral synthetic telemetry adapters for TCE POC.
 
 Transforms heterogeneous raw lab events into one canonical envelope.
 All addresses/identities are documentation-safe or synthetic.
@@ -93,7 +93,7 @@ def normalize_app(raw):
     _need(raw,"event_id","principal","resource","action")
     action=_str(raw,"action").lower()
     return CanonicalTelemetry(
-        "APPLICATION","judicial-app-synthetic",_str(raw,"principal"),_str(raw,"resource"),
+        "APPLICATION","etce-app-synthetic",_str(raw,"principal"),_str(raw,"resource"),
         "app."+action,_severity(raw,"CRITICAL"),_str(raw,"result",default="OBSERVED"),_str(raw,"event_id"),raw
     )
 
@@ -109,6 +109,6 @@ def sample_campaign():
       ("identity",{"event_id":"RAW-IAM-002","principal":"service-account-17","source_ip":"203.0.113.42","context":"new-device","result":"OBSERVED","severity":"HIGH","mfa":"not-applicable","device_trust":"unknown"}),
       ("host",{"event_id":"RAW-HOST-003","principal":"service-account-17","host":"srv-app-07","process":"synthetic-worker","os":"Linux","severity":"HIGH","parent":"app-service"}),
       ("network",{"event_id":"RAW-NET-004","principal":"service-account-17","src_host":"srv-app-07","dst_host":"srv-db-02","dst_port":5432,"severity":"HIGH"}),
-      ("db",{"event_id":"RAW-DB-005","principal":"service-account-17","database":"db-judicial-lab","operation":"query","object":"synthetic_case_metadata","rows":47,"severity":"HIGH"}),
-      ("app",{"event_id":"RAW-APP-006","principal":"service-account-17","resource":"case://SYNTHETIC/RE-000001","action":"resource_access","classification":"RESTRICTED","severity":"CRITICAL"}),
+      ("db",{"event_id":"RAW-DB-005","principal":"service-account-17","database":"db-controle-externo-lab","operation":"query","object":"synthetic_process_metadata","rows":47,"severity":"HIGH"}),
+      ("app",{"event_id":"RAW-APP-006","principal":"service-account-17","resource":"case://SYNTHETIC/PCA-000001","action":"resource_access","classification":"RESTRICTED","severity":"CRITICAL"}),
     ]

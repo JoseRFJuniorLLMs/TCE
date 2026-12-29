@@ -1,5 +1,5 @@
 #!python
-"""Independent offline verifier for STF POC Evidence Bundle."""
+"""Independent offline verifier for TCE POC Evidence Bundle."""
 import argparse, hashlib, json
 from pathlib import Path
 

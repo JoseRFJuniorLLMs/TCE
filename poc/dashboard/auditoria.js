@@ -30,7 +30,7 @@
 
   async function readJson(path) {
     const response = await fetch(path.replace(/^\//, ''), {
-      headers: { 'X-STF-POC': '1' },
+      headers: { 'X-TCE-POC': '1' },
       cache: 'no-store'
     });
     let data;
@@ -62,7 +62,7 @@
           <div class="audit-head-actions">
             <span class="audit-load-status" data-audit-status role="status" aria-live="polite">Carregando…</span>
             <button class="btn small ghost" type="button" data-audit-action="refresh">Atualizar</button>
-            <a class="btn small primary" href="api/evidence/download" download="evidence-stf-poc-001.json" data-audit-export>Baixar pacote JSON</a>
+            <a class="btn small primary" href="api/evidence/download" download="evidence-tce-poc-001.json" data-audit-export>Baixar pacote JSON</a>
           </div>
         </div>
         <div class="audit-scope">
@@ -290,7 +290,7 @@
       <details class="audit-manifest"><summary>Hashes das seções do manifesto</summary><dl class="audit-fields">${Object.entries(manifest).map(([name, hash]) => `<div><dt>${shown(name)}</dt><dd class="mono audit-hash">${shown(hash)}</dd></div>`).join('')}</dl></details>
       <div class="audit-trust"><strong>Âncoras de confiança</strong><p>Assinatura institucional: ${shown(trust.institutional_signature)} · Carimbo externo: ${shown(trust.external_timestamp)} · Confiança institucional: ${shown(trust.institutional_trust)}</p></div>
       ${limitations.length ? `<details><summary>Limitações declaradas pelo pacote</summary><ul>${limitations.map(item => `<li>${shown(item)}</li>`).join('')}</ul></details>` : ''}
-      <p class="audit-footnote">Para conferência independente do JSON baixado, execute <code>python verify.py caminho/para/evidence-stf-poc-001.json</code> com o verificador da POC. O botão de download salva a versão mais recente; atualize a tela se novos eventos forem inseridos.</p>`;
+      <p class="audit-footnote">Para conferência independente do JSON baixado, execute <code>python verify.py caminho/para/evidence-tce-poc-001.json</code> com o verificador da POC. O botão de download salva a versão mais recente; atualize a tela se novos eventos forem inseridos.</p>`;
   }
 
   function renderReplay(data) {

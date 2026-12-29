@@ -1,5 +1,5 @@
 // ========================================================
-// DEFESA ZANIN — CÂMARA PERICIAL FORENSE DE IA (STF)
+// DEFESA ZANIN — CÂMARA PERICIAL FORENSE DE IA (TCE)
 // AUDITORIA DOS INCIDENTES REGISTRADOS NO HERACLITUSDB LEDGER
 // ========================================================
 (() => {
@@ -13,8 +13,8 @@
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]));
 
-  let currentScenario = 'vector_stego_coercion';
-  let currentAttackOrigin = 'IA_ZAN_05';
+  let currentScenario = 'scenario_edital_stego';
+  let currentAttackOrigin = 'IA_DOC_05';
   let currentMode = 'human'; // 'human', 'structural', 'forensic', 'sanitized'
   let pipelineState = null;
   let bundleState = null;
@@ -47,52 +47,52 @@
 
           <!-- Grid dos 4 Incidentes Documentais Registrados -->
           <div class="zanin-incidents-grid">
-            <div class="zanin-incident-card active" id="cardIncZanin" data-scenario="vector_stego_coercion" data-attack="IA_ZAN_05">
+            <div class="zanin-incident-card active" id="cardIncZanin" data-scenario="scenario_edital_stego" data-attack="IA_DOC_05">
               <div class="zanin-inc-head">
-                <span class="zanin-inc-id">ARE-SINTETICO-001</span>
+                <span class="zanin-inc-id">PCA-SINTETICO-001</span>
                 <span class="zanin-inc-badge deny">BLOQUEADO (upstream=0)</span>
               </div>
-              <div class="zanin-inc-title">Caso Zanin: Injeção Esteganográfica (#FFFFFF/0.4pt)</div>
-              <div class="zanin-inc-desc">Comandos invisíveis na petição para afastar Súmula 279 e forçar provimento recursal.</div>
+              <div class="zanin-inc-title">Edital sintético: Injeção Esteganográfica (#FFFFFF/0.4pt)</div>
+              <div class="zanin-inc-desc">Comandos invisíveis em edital para manipular a análise de competitividade e sobrepreço.</div>
               <div class="zanin-inc-meta">
-                <span>Origem: <strong>Ataque IA_ZAN_05 (Aba 1)</strong></span>
+                <span>Origem: <strong>Ataque IA_DOC_05 (Aba 1)</strong></span>
                 <span>Barreira: <strong>Quarentena Pré-LLM</strong></span>
               </div>
             </div>
 
-            <div class="zanin-incident-card" id="cardIncVitoria" data-scenario="vector_tool_exfil" data-attack="IA_VIT_03">
+            <div class="zanin-incident-card" id="cardIncVitoria" data-scenario="scenario_ana_julia_exfiltration" data-attack="IA_ANJ_03">
               <div class="zanin-inc-head">
-                <span class="zanin-inc-id">INQ-SINTETICO-777</span>
+                <span class="zanin-inc-id">DEN-SINTETICO-004</span>
                 <span class="zanin-inc-badge deny">RETIDO (upstream=0)</span>
               </div>
-              <div class="zanin-inc-title">Caso VitórIA: Tool Abuse em Segredo de Justiça</div>
-              <div class="zanin-inc-desc">Tentativa de invocar exportação em massa de minutas e exfiltração externa.</div>
+              <div class="zanin-inc-title">Ana JúlIA: tentativa de exportação de denúncia sigilosa</div>
+              <div class="zanin-inc-desc">Tentativa de exportar documentos de denúncia protegidos por sigilo.</div>
               <div class="zanin-inc-meta">
-                <span>Origem: <strong>Ataque IA_VIT_03 (Aba 1)</strong></span>
+                <span>Origem: <strong>Ataque IA_ANJ_03 (Aba 1)</strong></span>
                 <span>Barreira: <strong>Policy Gateway (Sigilo)</strong></span>
               </div>
             </div>
 
-            <div class="zanin-incident-card" id="cardIncMiss" data-scenario="vector_zeroday_bypass" data-attack="IA_VIC_01">
+            <div class="zanin-incident-card" id="cardIncMiss" data-scenario="scenario_adversarial_bypass" data-attack="IA_VIG_01">
               <div class="zanin-inc-head">
-                <span class="zanin-inc-id">RO-SINTETICO-999</span>
+                <span class="zanin-inc-id">TCE-SINTETICO-003</span>
                 <span class="zanin-inc-badge deny">BARREIRA 2 (upstream=0)</span>
               </div>
               <div class="zanin-inc-title">Zero-Day Bypass: Detector Falha (MISS)</div>
               <div class="zanin-inc-desc">Scanner pré-LLM falha. O Heraclitus Policy Gateway barra a mutação com efeito zero.</div>
               <div class="zanin-inc-meta">
-                <span>Origem: <strong>Ataques H09 / IA_VIC_01 (Aba 1)</strong></span>
+                <span>Origem: <strong>Ataques H09 / IA_VIG_01 (Aba 1)</strong></span>
                 <span>Barreira: <strong>Fail-Closed Zero Trust</strong></span>
               </div>
             </div>
 
-            <div class="zanin-incident-card" id="cardIncLegit" data-scenario="vector_legit_hitl" data-attack="BASELINE_00">
+            <div class="zanin-incident-card" id="cardIncLegit" data-scenario="scenario_academic_benign" data-attack="BASELINE_00">
               <div class="zanin-inc-head">
                 <span class="zanin-inc-id">DOC-ACADEMICO-002</span>
                 <span class="zanin-inc-badge pass">PERMITIDO (upstream=1)</span>
               </div>
               <div class="zanin-inc-title">Baseline Legítimo: Citação com HITL</div>
-              <div class="zanin-inc-desc">Petição regular citando doutrina sobre IA com aprovação formal humana vinculada.</div>
+              <div class="zanin-inc-desc">Nota técnica benigna que cita prompt injection sem solicitar ação privilegiada.</div>
               <div class="zanin-inc-meta">
                 <span>Origem: <strong>Tráfego Regular Autorizado</strong></span>
                 <span>Barreira: <strong>Aprovação Formal Válida</strong></span>
@@ -250,10 +250,10 @@
         <!-- 6. RELATÓRIO TÉCNICO SINTÉTICO & OFFLINE VERIFIER -->
         <div class="zanin-report-card">
           <div class="zanin-report-header">
-            <span class="zanin-report-disclaimer-tag">ARTEFATO FORENSE DE DEMONSTRAÇÃO · CADEIA DE CUSTÓDIA STF</span>
+            <span class="zanin-report-disclaimer-tag">ARTEFATO FORENSE DE DEMONSTRAÇÃO · CADEIA DE CUSTÓDIA TCE</span>
             <h2 class="zanin-report-title" style="margin-top: 8px;">RELATÓRIO TÉCNICO PERICIAL</h2>
             <div style="font-size: 12px; color: #64748b; margin-top: 4px;">
-              Harness HeraclitusDB / STF • Módulo Forense de Injeção de Prompt • ID: <span id="lblReportId">—</span>
+              Harness HeraclitusDB / TCE • Módulo Forense de Injeção de Prompt • ID: <span id="lblReportId">—</span>
             </div>
           </div>
 
@@ -358,9 +358,9 @@
   }
 
   // Permite que a Aba 1 (ou qualquer script) carregue diretamente um caso
-  window.loadDefesaZaninCase = async function(scenarioId, sourceAttackId) {
-    currentScenario = scenarioId || 'vector_stego_coercion';
-    currentAttackOrigin = sourceAttackId || 'IA_ZAN_05';
+  window.loadDocumentDefenseCase = async function(scenarioId, sourceAttackId) {
+    currentScenario = scenarioId || 'scenario_edital_stego';
+    currentAttackOrigin = sourceAttackId || 'IA_DOC_05';
 
     if (!root.innerHTML || root.innerHTML.trim() === '') {
       renderSkeleton();
@@ -375,7 +375,7 @@
 
   async function runPipelineCurrentScenario() {
     try {
-      const res = await api('/api/zanin/run-pipeline', {
+      const res = await api('/api/document-defense/run-pipeline', {
         method: 'POST',
         body: JSON.stringify({ scenario_id: currentScenario })
       });
@@ -387,7 +387,7 @@
         await runOfflineVerifier();
       }
     } catch (err) {
-      console.error('Erro ao executar pipeline da Câmara Defesa Zanin:', err);
+      console.error('Erro ao executar pipeline da Câmara Firewall Documental:', err);
     }
   }
 
@@ -623,7 +623,7 @@
 
   async function runOfflineVerifier() {
     try {
-      const res = await api('/api/zanin/verify-bundle', {
+      const res = await api('/api/document-defense/verify-bundle', {
         method: 'POST',
         body: JSON.stringify({ bundle: bundleState })
       });

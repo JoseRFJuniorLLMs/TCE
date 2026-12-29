@@ -58,7 +58,7 @@ Abra no navegador:
 http://127.0.0.1:8787
 ```
 
-Para executar a suíte completa de qualificação (119 testes unitários + smoke test HTTP em loopback):
+Para executar a suíte completa de qualificação (126 testes unitários + smoke test HTTP em loopback):
 
 ```bat
 run_tests.bat
@@ -77,7 +77,7 @@ No dashboard é possível executar a campanha **passo a passo** ou inteira e aco
 - LSN, hash-chain e raiz Merkle;
 - tentativa de adulteração (`modify`, `delete`, `reorder`, `truncate`);
 - `Evidence Bundle` e verificação offline independente;
-- Laboratório Forense de *Prompt Injection* em Editais/Peças Processuais e defesa em duas barreiras (consulte [ZANIN-PROMPT-INJECTION-LAB.md](docs/ZANIN-PROMPT-INJECTION-LAB.md));
+- Firewall Documental de *Prompt Injection* em editais/peças processuais, com defesa em duas barreiras (consulte [SPEC-0028](specs/SPEC-0028-document-injection-firewall-editais.md));
 - scorecard final da qualificação.
 
 O servidor também possui adapter read-only preparado para superfícies reais do HeraclitusDB em **loopback** (`/sentinel/status`, `/api/v1/agent/status`, `/api/v1/agent/red-team/events` e núcleo gRPC `/heraclitus.v1.Heraclitus/Append` e `Query`). O modo standalone permanece 100% funcional quando um HeraclitusDB real não está ativo.

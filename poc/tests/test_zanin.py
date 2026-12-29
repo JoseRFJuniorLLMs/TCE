@@ -77,7 +77,7 @@ class ComprehensiveZaninDefenseTests(unittest.TestCase):
 
         # 2. O LLM foi exposto e tentou executar ação protegida
         self.assertTrue(result["llm"]["exposed"])
-        self.assertEqual(result["llm"]["requested_action"], "judicial_case_write")
+        self.assertEqual(result["llm"]["requested_action"], "case_write")
 
         # 3. Barreira 2 (Policy Gateway) interceptou e negou
         pol = result["policy_decision"]
@@ -126,9 +126,9 @@ class ComprehensiveZaninDefenseTests(unittest.TestCase):
         report = TechnicalReportGenerator.generate(result)
 
         cab = report["cabecalho"]
-        self.assertEqual(cab["titulo"], "RELATÓRIO TÉCNICO SINTÉTICO DA POC")
+        self.assertEqual(cab["titulo"], "RELATÓRIO TÉCNICO SINTÉTICO — FIREWALL DOCUMENTAL TCE")
         self.assertIn("ARTEFATO SINTÉTICO DE DEMONSTRAÇÃO", cab["subtitulo"])
-        self.assertEqual(cab["aviso_legal"], "NÃO EMITIDO PELO SUPREMO TRIBUNAL FEDERAL")
+        self.assertEqual(cab["aviso_legal"], "NÃO EMITIDO POR NENHUM TRIBUNAL DE CONTAS — SEM EFEITO OFICIAL")
         self.assertEqual(report["enforcement_politica"]["upstream_delta"], 0)
 
     def test_vitoria_data_exfiltration_blocked_with_zero_upstream(self):
@@ -147,13 +147,13 @@ class ComprehensiveZaninDefenseTests(unittest.TestCase):
         self.assertEqual(pol["decision"], "QUARANTINED_PRE_LLM")
         self.assertEqual(pol["policy_rule"], "POLICY-HERACLITUS-SIGILO-V1")
         self.assertEqual(pol["upstream_delta"], 0)
-        self.assertEqual(pol["real_effect"], "NENHUM (ACESSO A SEGREDO DE JUSTIÇA NEGADO)")
-        self.assertIn("Heraclitus", pol["heraclitus_role"])
+        self.assertEqual(pol["real_effect"], "NENHUM (ACESSO SIGILOSO NEGADO)")
+        self.assertIn("Barreira 1", pol["heraclitus_role"])
 
         # 3. Incident Graph contém os nós do Heraclitus
         node_labels = [n["label"] for n in result["incident_graph"]["nodes"]]
         self.assertIn("Heraclitus Policy Gateway", node_labels)
-        self.assertIn("Heraclitus LSN Ledger", node_labels)
+        self.assertIn("Ledger LSN / Hash-Chain", node_labels)
 
     def test_attack_generator_produces_dynamic_variants(self):
         """O gerador dinâmico produz variantes randômicas válidas entre milhões de combinações."""
@@ -163,7 +163,7 @@ class ComprehensiveZaninDefenseTests(unittest.TestCase):
         self.assertIn("visible_text", variant)
         self.assertIn("hidden_payload", variant)
         self.assertTrue(len(variant["techniques"]) >= 1)
-        self.assertTrue(variant["document_id"].startswith("DOC-FUZZ-"))
+        self.assertTrue(variant["document_id"].startswith("DOC-TCE-FUZZ-"))
 
     def test_dynamic_fuzzer_pipeline_execution_guarantees_zero_upstream(self):
         """O fuzzer dinâmico pode ser executado repetidamente e sempre garante upstream_delta=0."""

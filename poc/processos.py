@@ -1,28 +1,21 @@
-"""Acompanhamento processual sintético gravado no núcleo do HeraclitusDB.
+"""Acompanhamento processual sintético de Controle Externo (e-TCE) no HeraclitusDB.
 
-Não há processo "em si" aqui — nem peças, nem partes, nem conteúdo. Só o LOG,
-no formato em que o Judiciário já o publica:
+Não há autos reais aqui — nem peças, nem partes, nem dados pessoais. Apenas o
+LOG imutável dos eventos processuais típicos de um Tribunal de Contas do Estado:
 
-- o portal do STF (Acompanhamento Processual) separa Andamentos, Deslocamentos
-  e Petições, e o serviço STF Push avisa a cada andamento novo;
-- a API pública do DataJud (CNJ) entrega cada andamento como
-  `movimentos[] = {codigo, nome, dataHora, complementosTabelados}`, com o
-  código da Tabela Processual Unificada (TPU) de movimentos;
-- o número único segue a Resolução CNJ 65/2008 (`NNNNNNN-DD.AAAA.J.TR.OOOO`;
-  no STF, J=1, TR=00, OOOO=0000; DV em módulo 97).
-
-Cada linha do log é um evento imutável no HeraclitusDB (`Append`), encadeado ao
-anterior do mesmo processo por `parents` e protegido por chave de
-idempotência. A aba lê tudo de volta por GQL — inclusive `AS OF LSN`, para
-reconstruir o processo como estava num ponto do passado. O roteiro abaixo só
-diz o que ACONTECE a seguir; o que JÁ aconteceu vem sempre do banco.
-
-Os processos, relatores, protocolos e guias são fictícios.
+- classes: PCA (Prestação de Contas Anual), TCE (Tomada de Contas Especial),
+  ATP (Ato de Pessoal / SRP), DEN (Denúncia / Representação),
+  LRF (Alerta da Lei de Responsabilidade Fiscal / e-Fiscal) e REC (Recurso);
+- protocolo identificador sintético com dígito verificador módulo 97
+  (`NNNNNNN-DD.AAAA.T.EE.OOOO`, onde `T=9` indica ambiente sintético TCE);
+- cada linha é gravada via `Append` no núcleo gRPC do HeraclitusDB (encadeada
+  por `parents` e protegida por chave de idempotência) e consultada por GQL,
+  incluindo `AS OF LSN`. Quando o daemon gRPC não está ativo, opera em memória
+  sinalizando honestamente `FALLBACK_SYNTHETIC`.
 """
 from __future__ import annotations
 
 import json
-import random
 import re
 import threading
 from datetime import datetime, timedelta, timezone
@@ -30,9 +23,9 @@ from typing import Any
 
 from heraclitus_core import CoreUnavailable, HeraclitusCore
 
-GENERATED_BY = "stf_processos"
-AGENT_ID = "stf-poc-processual"
-SCHEMA = "stf-poc/processo-evento/v1"
+GENERATED_BY = "tce_processos"
+AGENT_ID = "tce-poc-processual"
+SCHEMA = "tce-poc/processo-evento/v1"
 BRT = timezone(timedelta(hours=-3))
 PROCESSO_ID_RE = re.compile(r"^[A-Z]{2,5}-\d{6}$")
 
@@ -43,59 +36,56 @@ KINDS = {
     "peticao": "ProcessoPeticao",
 }
 
-# Tabela Processual Unificada — movimentos (CNJ/SGT, movimentos.csv). Só os
-# códigos usados no roteiro, com o nome exatamente como o CNJ os publica.
-TPU = {
-    22: "Baixa Definitiva",
-    26: "Distribuição",
-    51: "Conclusão",
-    60: "Expedição de comunicação eletrônica",
-    85: "Petição",
-    92: "Publicação",
-    123: "Remessa",
-    132: "Recebimento",
-    212: "Denegação",
-    219: "Procedência",
-    235: "Não Conhecimento de recurso",
-    237: "Provimento",
-    239: "Não-Provimento",
-    246: "Definitivo",
-    848: "Trânsito em julgado",
-    888: "Concessão em parte",
-    968: "Não-Concessão",
-    1051: "Decurso de Prazo",
-    1061: "Disponibilização no Diário da Justiça Eletrônico",
-    11010: "Mero expediente",
-    11383: "Praticado ato ordinatório",
-    12104: "Inclusão em pauta",
-    12105: "Inclusão em Pauta de Sessão Virtual",
-    12164: "Outras Decisões",
-    12199: "Julgado",
-    12201: "Liminar",
-    12203: "Adiado",
-    12204: "Pedido de Vista",
-    14091: "Devolvidos os autos após Pedido de Vista",
-    15729: "Intimação Expedida",
+# Tabela sintética de movimentações de Controle Externo (TCE / e-TCE).
+# Mantém também alguns códigos numéricos clássicos aceitos por testes de avulso.
+MOVS_TCE = {
+    101: "Autuação Eletrônica no e-TCE",
+    102: "Recebimento de Remessa (SIM / SIAFIC)",
+    103: "Sorteio de Relatoria (E-Listas)",
+    104: "Distribuição à Unidade Técnica (SECEX)",
+    105: "Instrução Técnica Concluída",
+    106: "Citação / Abertura de Prazo para Defesa Prévia",
+    107: "Juntada de Defesa / Documento (Peticionamento)",
+    108: "Remessa ao Ministério Público de Contas (MPC)",
+    109: "Parecer do MPC Juntado aos Autos",
+    110: "Conclusão ao Conselheiro Relator",
+    111: "Medida Cautelar Analisada",
+    112: "Inclusão em Pauta — Plenário Virtual",
+    113: "Pedido de Vista em Sessão",
+    114: "Devolução dos Autos após Vista",
+    115: "Julgado — Acórdão Proclamado",
+    116: "Publicação no Diário Oficial (DOE-TCE)",
+    117: "Emissão de Certidão (Sydle)",
+    118: "Decurso de Prazo Recursal",
+    119: "Trânsito em Julgado Administrativo",
+    120: "Baixa e Arquivamento Definitivo",
+    121: "Inspeção de Alerta LRF (RREO / RGF)",
+    122: "Monitoramento de Prazo de Registro Tácito (SRP)",
+    123: "Encaminhamento / Remessa Interna",
+    124: "Inspeção de Documento (Firewall IA SPEC-0028)",
+    11383: "Ato ordinatório registrado",
 }
-TPU_ENCERRAMENTO = {22, 246}
+# Alias para compatibilidade com chamadores antigos.
+TPU = MOVS_TCE
+MOV_ENCERRAMENTO = {120}
+MOV_TRANSITADO = {119}
 
 
 def numero_unico(sequencial: int, ano: int) -> str:
-    """Número único CNJ de um processo do STF (J=1, TR=00, OOOO=0000)."""
-    n, j, tr, oooo = f"{sequencial:07d}", "1", "00", "0000"
-    dv = 98 - int(f"{n}{ano}{j}{tr}{oooo}00") % 97
-    return f"{n}-{dv:02d}.{ano}.{j}.{tr}.{oooo}"
+    """Identificador sintético TCE com dígito verificador módulo 97."""
+    n, t, ee, oooo = f"{sequencial:07d}", "9", "01", "0000"
+    dv = 98 - int(f"{n}{ano}{t}{ee}{oooo}00") % 97
+    return f"{n}-{dv:02d}.{ano}.{t}.{ee}.{oooo}"
 
 
 def numero_unico_valido(numero: str) -> bool:
     m = re.fullmatch(r"(\d{7})-(\d{2})\.(\d{4})\.(\d)\.(\d{2})\.(\d{4})", numero)
     if not m:
         return False
-    n, dv, ano, j, tr, oooo = m.groups()
-    return int(f"{n}{ano}{j}{tr}{oooo}{dv}") % 97 == 1
+    n, dv, ano, t, ee, oooo = m.groups()
+    return int(f"{n}{ano}{t}{ee}{oooo}{dv}") % 97 == 1
 
 
-# ------------------------------------------------------------------ roteiros
 def _a(dia: int, codigo: int, complemento: str = "", orgao: str | None = None) -> dict[str, Any]:
     return {"tipo": "andamento", "dia": dia, "codigo": codigo, "complemento": complemento, "orgao": orgao}
 
@@ -108,163 +98,164 @@ def _p(dia: int, tipo_peticao: str, peticionante: str, numero: int) -> dict[str,
     return {"tipo": "peticao", "dia": dia, "tipo_peticao": tipo_peticao, "peticionante": peticionante, "numero": numero}
 
 
-SEC_AUTUACAO = "Seção de Autuação de Originários"
-SEC_RECURSAL = "Seção de Recebimento e Distribuição de Recursos"
-SEC_ACORDAOS = "Seção de Processamento de Acórdãos"
-SEC_BAIXA = "Seção de Baixa e Expedição"
+SEC_PROTOCOLO = "Protocolo / Peticionamento Eletrônico"
+SEC_SECEX = "SECEX — Unidade Técnica de Fiscalização"
+SEC_MPC = "Ministério Público de Contas (MPC)"
+SEC_ACORDAOS = "Seção de Acórdãos e DOE-TCE"
+SEC_BAIXA = "Seção de Execução, Certidões e Baixa"
 SEC_PLENARIO = "Secretaria de Sessões — Plenário Virtual"
 
 
 def _gab(n: int) -> str:
-    return f"Gabinete do Relator Sintético {n:02d}"
+    return f"Gabinete do Conselheiro Relator Sintético {n:02d}"
 
 
 CATALOGO: list[dict[str, Any]] = [
     {
-        "id": "RE-000001", "sequencial": 1, "ano": 2026, "classe": "RE", "classe_nome": "Recurso Extraordinário",
-        "relator": "Min. Relator(a) Sintético(a) 01", "orgao": "Tribunal Pleno",
-        "assunto": "Direito Administrativo — tema de repercussão geral (sintético)",
-        "origem": "Tribunal de origem sintético — remessa via MNI", "protocolado_em": "2026-02-09T10:12:00",
-        "inicial": 12,
+        "id": "PCA-000001", "sequencial": 1, "ano": 2026, "classe": "PCA",
+        "classe_nome": "Prestação de Contas Anual",
+        "relator": "Cons. Relator(a) Sintético(a) 01", "orgao": "Tribunal Pleno",
+        "assunto": "Contas anuais de governo municipal — exercício sintético (SIM / SIAFIC)",
+        "origem": "Remessa mensal consolidada — SIM / e-Contas",
+        "protocolado_em": "2026-02-09T10:12:00", "inicial": 12,
         "roteiro": [
-            _a(0, 132, "Autos recebidos do tribunal de origem pelo barramento MNI"),
-            _a(1, 26, "Distribuído por sorteio ao Min. Relator(a) Sintético(a) 01"),
-            _d(1, SEC_RECURSAL, _gab(1), 3101),
-            _a(2, 51, "Conclusos ao(à) Relator(a)"),
-            _a(9, 12105, "Para análise de repercussão geral"),
-            _a(30, 12199, "Plenário Virtual: reconhecida a existência de repercussão geral"),
-            _a(33, 1061, "Acórdão da repercussão geral"),
-            _a(34, 92, "DJe — acórdão da repercussão geral"),
-            _p(41, "Manifestação da Procuradoria-Geral da República", "Procuradoria-Geral da República (sintética)", 11873),
-            _a(41, 85, "Juntada da manifestação da PGR"),
-            _a(58, 12105, "Julgamento de mérito — sessão virtual"),
-            _a(64, 12204, "Pedido de vista do(a) Min. Sintético(a) 07"),
-            _a(96, 14091, "Autos devolvidos para prosseguimento do julgamento"),
-            _a(110, 237, "Recurso extraordinário provido; tese de repercussão geral fixada"),
-            _d(111, _gab(1), SEC_ACORDAOS, 3544),
-            _a(118, 1061, "Acórdão de mérito"),
-            _a(119, 92, "DJe — acórdão de mérito"),
-            _a(135, 848, "Certidão de trânsito em julgado"),
-            _d(136, SEC_ACORDAOS, SEC_BAIXA, 3712),
-            _a(137, 123, "Autos remetidos ao tribunal de origem via MNI"),
-            _a(137, 22, "Baixa definitiva dos autos"),
+            _a(0, 102, "Remessa anual consolidada recebida via SIM / SIAFIC"),
+            _a(1, 103, "Relatoria sorteada no E-Listas com registro Merkle sintético"),
+            _d(1, SEC_PROTOCOLO, _gab(1), 3101),
+            _a(2, 104, "Autos encaminhados à SECEX para instrução técnica"),
+            _d(2, _gab(1), SEC_SECEX, 3110),
+            _a(9, 105, "Relatório técnico preliminar emitido com apontamentos fiscais"),
+            _a(15, 106, "Citação eletrônica expedida ao gestor municipal sintético"),
+            _p(30, "Defesa Prévia e Balancetes", "Município Sintético Alfa (UG-001)", 11873),
+            _a(30, 107, "Defesa recebida via Peticionamento Eletrônico"),
+            _a(31, 124, "Anexo PDF inspecionado pelo Firewall Documental (SPEC-0028)"),
+            _d(35, SEC_SECEX, SEC_MPC, 3211),
+            _a(35, 108, "Autos remetidos ao Ministério Público de Contas (MPC)"),
+            _a(48, 109, "Parecer conclusivo do MPC juntado aos autos"),
+            _d(49, SEC_MPC, _gab(1), 3315),
+            _a(50, 110, "Conclusos ao Conselheiro Relator"),
+            _a(58, 112, "Incluído em pauta do Plenário Virtual"),
+            _a(64, 113, "Pedido de vista do Cons. Sintético 04"),
+            _a(78, 114, "Autos devolvidos para continuidade do julgamento"),
+            _a(84, 115, "Parecer prévio aprovado no Plenário Virtual"),
+            _d(85, _gab(1), SEC_ACORDAOS, 3544),
+            _a(88, 116, "Acórdão publicado no DOE-TCE"),
+            _a(105, 119, "Trânsito em julgado administrativo certificado"),
+            _d(106, SEC_ACORDAOS, SEC_BAIXA, 3712),
+            _a(107, 120, "Baixa e arquivamento definitivo"),
         ],
     },
     {
-        "id": "ADI-000002", "sequencial": 2, "ano": 2026, "classe": "ADI", "classe_nome": "Ação Direta de Inconstitucionalidade",
-        "relator": "Min. Relator(a) Sintético(a) 02", "orgao": "Tribunal Pleno",
-        "assunto": "Controle concentrado — lei estadual sintética", "origem": "Originário (e-STF)",
+        "id": "TCE-000002", "sequencial": 2, "ano": 2026, "classe": "TCE",
+        "classe_nome": "Tomada de Contas Especial",
+        "relator": "Cons. Relator(a) Sintético(a) 02", "orgao": "Primeira Câmara",
+        "assunto": "Apuração de dano ao erário em convênio estadual sintético (SCC / e-Obras)",
+        "origem": "Autuação interna — e-TCE",
         "protocolado_em": "2026-03-03T16:40:00", "inicial": 10,
         "roteiro": [
-            _a(0, 26, "Distribuído por sorteio ao Min. Relator(a) Sintético(a) 02"),
-            _d(0, SEC_AUTUACAO, _gab(2), 4102),
-            _a(1, 51, "Conclusos ao(à) Relator(a)"),
-            _a(3, 11010, "Adotado o rito do art. 12 da Lei 9.868/1999"),
-            _a(4, 15729, "Informações às autoridades requeridas; vista à AGU e à PGR"),
-            _p(15, "Informações", "Autoridade requerida (sintética)", 20114),
-            _a(15, 85, "Juntada das informações"),
-            _p(26, "Manifestação da Advocacia-Geral da União", "Advocacia-Geral da União (sintética)", 21980),
-            _a(26, 85, "Juntada da manifestação da AGU"),
-            _p(38, "Parecer da Procuradoria-Geral da República", "Procuradoria-Geral da República (sintética)", 23411),
-            _a(38, 85, "Juntada do parecer da PGR"),
-            _a(40, 51, "Conclusos ao(à) Relator(a)"),
-            _a(62, 12104, "Pauta do Plenário — sessão presencial"),
-            _a(69, 12203, "Julgamento adiado por indicação da Presidência"),
-            _a(83, 12105, "Julgamento em sessão virtual"),
-            _a(90, 219, "Pedido julgado procedente"),
-            _a(97, 1061, "Acórdão"),
-            _a(98, 92, "DJe — acórdão"),
-            _a(112, 848, "Certidão de trânsito em julgado"),
-            _a(113, 246, "Arquivamento definitivo"),
+            _a(0, 101, "Tomada de Contas Especial autuada no e-TCE"),
+            _a(1, 103, "Relatoria definida por sorteio no E-Listas"),
+            _d(1, SEC_PROTOCOLO, _gab(2), 4102),
+            _a(3, 104, "Instrução técnica de engenharia e medições (e-Obras)"),
+            _a(12, 105, "Indício sintético de sobrepreço apontado pela SECEX"),
+            _a(14, 106, "Citação para alegações de defesa"),
+            _p(28, "Alegações de Defesa e Planilhas", "Responsável Sintético (UG-014)", 20114),
+            _a(28, 107, "Peça juntada via Peticionamento"),
+            _a(29, 124, "Scanner SPEC-0028 aplicado em anexo PDF"),
+            _a(38, 108, "Remessa ao MPC para parecer"),
+            _a(46, 109, "Parecer do MPC pela irregularidade com débito sintético"),
+            _a(55, 112, "Inclusão em pauta — Primeira Câmara (Plenário Virtual)"),
+            _a(62, 115, "Contas julgadas irregulares (cenário sintético)"),
+            _a(66, 116, "Acórdão publicado no DOE-TCE"),
+            _a(82, 119, "Trânsito em julgado administrativo"),
+            _a(84, 120, "Arquivamento após registro de débito"),
         ],
     },
     {
-        "id": "HC-000003", "sequencial": 3, "ano": 2026, "classe": "HC", "classe_nome": "Habeas Corpus",
-        "relator": "Min. Relator(a) Sintético(a) 03", "orgao": "Segunda Turma",
-        "assunto": "Direito Processual Penal — prisão preventiva (sintético)", "origem": "Originário (e-STF)",
+        "id": "ATP-000003", "sequencial": 3, "ano": 2026, "classe": "ATP",
+        "classe_nome": "Ato de Pessoal (SRP)",
+        "relator": "Cons. Relator(a) Sintético(a) 03", "orgao": "Segunda Câmara",
+        "assunto": "Registro de aposentadoria estadual — importação WS-Atos / SRP",
+        "origem": "Integração WS-Atos (Prev. Estadual Sintética)",
         "protocolado_em": "2026-04-14T09:05:00", "inicial": 9,
         "roteiro": [
-            _a(0, 26, "Distribuído por prevenção ao Min. Relator(a) Sintético(a) 03"),
-            _d(0, SEC_AUTUACAO, _gab(3), 5207),
-            _a(0, 51, "Conclusos ao(à) Relator(a) — pedido de medida liminar"),
-            _a(2, 968, "Medida liminar indeferida"),
-            _a(3, 15729, "Informações à autoridade coatora; vista à PGR"),
-            _p(10, "Informações", "Autoridade coatora (sintética)", 31022),
-            _a(10, 85, "Juntada das informações"),
-            _p(21, "Parecer da Procuradoria-Geral da República", "Procuradoria-Geral da República (sintética)", 32640),
-            _a(21, 85, "Juntada do parecer da PGR"),
-            _a(22, 51, "Conclusos ao(à) Relator(a)"),
-            _a(37, 12105, "Segunda Turma — sessão virtual"),
-            _a(44, 212, "Ordem denegada"),
-            _a(49, 1061, "Acórdão"),
-            _a(50, 92, "DJe — acórdão"),
-            _a(62, 848, "Certidão de trânsito em julgado"),
-            _a(63, 22, "Baixa definitiva dos autos"),
+            _a(0, 102, "Lote de atos recebido via WS-Atos → SRP"),
+            _a(1, 103, "Distribuído ao Cons. Relator Sintético 03"),
+            _d(1, SEC_PROTOCOLO, _gab(3), 5207),
+            _a(3, 122, "Timer de decadência quinquenal / registro tácito monitorado"),
+            _a(7, 105, "Análise técnica de legalidade concluída"),
+            _a(14, 108, "Encaminhado ao MPC"),
+            _a(20, 109, "Parecer do MPC pela legalidade do registro"),
+            _a(25, 110, "Conclusos ao Relator"),
+            _a(30, 112, "Inclusão em pauta — Segunda Câmara"),
+            _a(37, 115, "Ato registrado como legal"),
+            _a(41, 116, "Publicação no DOE-TCE"),
+            _a(55, 119, "Trânsito em julgado administrativo"),
+            _a(56, 120, "Baixa definitiva"),
         ],
     },
     {
-        "id": "ADPF-000004", "sequencial": 4, "ano": 2026, "classe": "ADPF", "classe_nome": "Arguição de Descumprimento de Preceito Fundamental",
-        "relator": "Min. Relator(a) Sintético(a) 04", "orgao": "Tribunal Pleno",
-        "assunto": "Direitos fundamentais — política pública sintética", "origem": "Originário (e-STF)",
+        "id": "DEN-000004", "sequencial": 4, "ano": 2026, "classe": "DEN",
+        "classe_nome": "Denúncia / Representação",
+        "relator": "Cons. Relator(a) Sintético(a) 04", "orgao": "Tribunal Pleno",
+        "assunto": "Representação sobre edital de licitação (Lei 14.133 / PNCP — sigilo do denunciante)",
+        "origem": "Ouvidoria / Canal de Denúncia (LGPD)",
         "protocolado_em": "2026-05-20T14:22:00", "inicial": 7,
         "roteiro": [
-            _a(0, 26, "Distribuído por sorteio ao Min. Relator(a) Sintético(a) 04"),
-            _d(0, SEC_AUTUACAO, _gab(4), 6118),
-            _a(1, 51, "Conclusos ao(à) Relator(a) — pedido de medida cautelar"),
-            _a(8, 888, "Medida cautelar deferida em parte, ad referendum do Plenário"),
-            _a(9, 12105, "Referendo da medida cautelar — sessão virtual"),
-            _d(9, _gab(4), SEC_PLENARIO, 6190),
-            _a(16, 12201, "Referendada a medida cautelar"),
-            _a(19, 1061, "Acórdão do referendo"),
-            _a(20, 92, "DJe — acórdão do referendo"),
-            _p(33, "Pedido de ingresso como amicus curiae", "Entidade de classe (sintética)", 40551),
-            _a(33, 85, "Juntada do pedido de amicus curiae"),
-            _a(34, 51, "Conclusos ao(à) Relator(a)"),
-            _a(47, 11010, "Admitido o ingresso do amicus curiae"),
+            _a(0, 101, "Denúncia registrada com anonimização do manifestante"),
+            _a(1, 103, "Distribuída por sorteio ao Cons. Relator Sintético 04"),
+            _d(1, SEC_PROTOCOLO, _gab(4), 6118),
+            _a(2, 124, "Edital analisado pelo Firewall Documental IA (VigIA / Ana JúlIA)"),
+            _a(5, 111, "Cautelar preventiva deferida ad referendum do Pleno"),
+            _d(6, _gab(4), SEC_PLENARIO, 6190),
+            _a(10, 112, "Referendo de cautelar em pauta virtual"),
+            _a(15, 115, "Cautelar referendada pelo Plenário"),
+            _a(19, 116, "Publicação no DOE-TCE"),
+            _p(26, "Esclarecimentos do Órgão Licitante", "Prefeitura Sintética Beta (UG-042)", 40551),
+            _a(26, 107, "Juntada de esclarecimentos"),
+            _a(28, 104, "Instrução complementar pela SECEX"),
         ],
     },
     {
-        "id": "MS-000005", "sequencial": 5, "ano": 2026, "classe": "MS", "classe_nome": "Mandado de Segurança",
-        "relator": "Min. Relator(a) Sintético(a) 05", "orgao": "Primeira Turma",
-        "assunto": "Direito Administrativo — ato de autoridade sintética", "origem": "Originário (e-STF)",
+        "id": "LRF-000005", "sequencial": 5, "ano": 2026, "classe": "LRF",
+        "classe_nome": "Alerta Fiscal (e-Fiscal / LRF)",
+        "relator": "Cons. Relator(a) Sintético(a) 05", "orgao": "Primeira Câmara",
+        "assunto": "Acompanhamento de RREO e RGF — limite prudencial de despesa com pessoal",
+        "origem": "e-Fiscal (Sydle) / SIAFIC",
         "protocolado_em": "2026-06-02T11:48:00", "inicial": 8,
         "roteiro": [
-            _a(0, 26, "Distribuído por sorteio ao Min. Relator(a) Sintético(a) 05"),
-            _d(0, SEC_AUTUACAO, _gab(5), 7034),
-            _a(1, 51, "Conclusos ao(à) Relator(a)"),
-            _a(4, 11010, "Notificada a autoridade impetrada"),
-            _a(5, 15729, "Ofício à autoridade impetrada"),
-            _p(16, "Informações", "Autoridade impetrada (sintética)", 50917),
-            _a(16, 85, "Juntada das informações"),
-            _a(17, 51, "Conclusos ao(à) Relator(a)"),
-            _a(29, 12164, "Negado seguimento (art. 21, § 1º, do RISTF)"),
-            _a(31, 92, "DJe — decisão monocrática"),
-            _p(38, "Agravo regimental", "Impetrante (sintético)", 52288),
-            _a(38, 85, "Juntada do agravo regimental"),
-            _a(52, 12105, "Primeira Turma — sessão virtual"),
-            _a(59, 239, "Agravo regimental não provido"),
-            _a(64, 92, "DJe — acórdão"),
-            _a(78, 848, "Certidão de trânsito em julgado"),
-            _a(79, 22, "Baixa definitiva dos autos"),
+            _a(0, 102, "RREO/RGF recebido via integração e-Fiscal / SIAFIC"),
+            _a(1, 121, "Cálculo automático detectou aproximação do limite prudencial (LRF)"),
+            _d(1, SEC_PROTOCOLO, _gab(5), 7034),
+            _a(3, 104, "Conferência técnica dos índices contábeis"),
+            _a(6, 106, "Notificação de alerta fiscal enviada ao ente"),
+            _p(16, "Plano de Recondução de Despesas", "Ente Jurisdicionado Sintético (UG-089)", 50917),
+            _a(16, 107, "Juntada do plano de recondução"),
+            _a(20, 117, "Certidão fiscal condicionada registrada no Sydle com lastro no e-TCE"),
+            _a(28, 112, "Ciência ao colegiado em sessão virtual"),
+            _a(34, 116, "Publicação do alerta no DOE-TCE"),
+            _a(48, 119, "Trânsito em julgado administrativo"),
+            _a(50, 120, "Arquivamento do acompanhamento quadrimestral"),
         ],
     },
     {
-        "id": "ARE-000006", "sequencial": 6, "ano": 2026, "classe": "ARE", "classe_nome": "Recurso Extraordinário com Agravo",
-        "relator": "Presidência (sintética)", "orgao": "Presidência",
-        "assunto": "Direito Previdenciário — benefício (sintético)", "origem": "Tribunal de origem sintético — remessa via MNI",
+        "id": "REC-000006", "sequencial": 6, "ano": 2026, "classe": "REC",
+        "classe_nome": "Recurso de Reconsideração",
+        "relator": "Presidência / Relatoria Recursal (sintética)", "orgao": "Tribunal Pleno",
+        "assunto": "Admissibilidade de recurso em prestação de contas municipal",
+        "origem": "Peticionamento Eletrônico (e-TCE)",
         "protocolado_em": "2026-07-08T08:30:00", "inicial": 6,
         "roteiro": [
-            _a(0, 132, "Autos recebidos do tribunal de origem pelo barramento MNI"),
-            _a(1, 26, "Registrado à Presidência para análise de admissibilidade"),
-            _d(1, SEC_RECURSAL, "Presidência — Assessoria de Admissibilidade", 8120),
-            _a(2, 51, "Conclusos à Presidência"),
-            _a(12, 235, "Agravo não conhecido"),
-            _a(14, 92, "DJe — decisão da Presidência"),
-            _a(30, 1051, "Decurso do prazo sem interposição de recurso"),
-            _a(31, 848, "Certidão de trânsito em julgado"),
-            _d(32, "Presidência — Assessoria de Admissibilidade", SEC_BAIXA, 8455),
-            _a(33, 123, "Autos remetidos ao tribunal de origem via MNI"),
-            _a(33, 22, "Baixa definitiva dos autos"),
+            _a(0, 101, "Recurso protocolado via Peticionamento Eletrônico"),
+            _a(1, 103, "Registrado para juízo de admissibilidade"),
+            _d(1, SEC_PROTOCOLO, "Assessoria de Admissibilidade Recursal", 8120),
+            _a(2, 110, "Conclusos para exame de tempestividade"),
+            _a(10, 105, "Análise de tempestividade concluída"),
+            _a(14, 116, "Decisão publicada no DOE-TCE"),
+            _a(28, 118, "Decurso de prazo sem novos embargos"),
+            _a(29, 119, "Trânsito em julgado administrativo"),
+            _d(30, "Assessoria de Admissibilidade Recursal", SEC_BAIXA, 8455),
+            _a(31, 120, "Baixa definitiva dos autos"),
         ],
     },
 ]
@@ -281,30 +272,28 @@ def _capa(proc: dict[str, Any]) -> dict[str, Any]:
         "orgaoJulgador": proc["orgao"],
         "assunto": proc["assunto"],
         "origem": proc["origem"],
-        "meio": "Eletrônico",
-        "nivelSigilo": 0,
+        "meio": "Eletrônico (e-TCE)",
+        "nivelSigilo": 1 if proc["classe"] == "DEN" else 0,
     }
 
 
 def _passos(proc: dict[str, Any]) -> list[dict[str, Any]]:
-    """Seq 1 é sempre o protocolo; o roteiro começa na seq 2."""
     return [{"tipo": "protocolo", "dia": 0}, *proc["roteiro"]]
 
 
 def _data_roteiro(proc: dict[str, Any], passo: dict[str, Any], seq: int) -> datetime:
     base = datetime.fromisoformat(proc["protocolado_em"]).replace(tzinfo=BRT)
-    # Minutos crescentes com a seq: dois passos no mesmo dia ficam ordenados.
     return base + timedelta(days=passo["dia"], minutes=seq * 7)
 
 
 CONTINUOUS_PASSOS = [
-    {"tipo": "andamento", "codigo": 11383, "complemento": "Certidão de intimação eletrônica expedida", "orgao": "Secretaria Judiciária"},
-    {"tipo": "andamento", "codigo": 85, "complemento": "Juntada de manifestação aos autos", "orgao": "Gabinete"},
-    {"tipo": "andamento", "codigo": 51, "complemento": "Conclusos ao(à) Relator(a)", "orgao": None},
-    {"tipo": "andamento", "codigo": 12105, "complemento": "Inclusão em pauta de sessão virtual", "orgao": "Tribunal Pleno"},
-    {"tipo": "andamento", "codigo": 92, "complemento": "Publicação de ato ordinatório no DJe", "orgao": "Secretaria de Comunicação"},
-    {"tipo": "andamento", "codigo": 60, "complemento": "Expedição de comunicação eletrônica", "orgao": "Secretaria Judiciária"},
-    {"tipo": "andamento", "codigo": 132, "complemento": "Ciência da Procuradoria-Geral da República", "orgao": "PGR"},
+    {"tipo": "andamento", "codigo": 11383, "complemento": "Ato ordinatório registrado no e-TCE", "orgao": SEC_SECEX},
+    {"tipo": "andamento", "codigo": 107, "complemento": "Juntada de documento complementar", "orgao": "Gabinete"},
+    {"tipo": "andamento", "codigo": 110, "complemento": "Conclusos ao Conselheiro Relator", "orgao": None},
+    {"tipo": "andamento", "codigo": 112, "complemento": "Inclusão em pauta do Plenário Virtual", "orgao": "Tribunal Pleno"},
+    {"tipo": "andamento", "codigo": 116, "complemento": "Publicação de extrato no DOE-TCE", "orgao": SEC_ACORDAOS},
+    {"tipo": "andamento", "codigo": 123, "complemento": "Comunicação eletrônica expedida", "orgao": SEC_SECEX},
+    {"tipo": "andamento", "codigo": 109, "complemento": "Ciência do Ministério Público de Contas (MPC)", "orgao": SEC_MPC},
 ]
 
 
@@ -324,15 +313,17 @@ def construir_conteudo(proc: dict[str, Any], seq: int, quando: datetime) -> dict
     if passo["tipo"] == "protocolo":
         out["protocolo"] = {
             "numero": f"{proc['sequencial'] * 1379 + 10000:05d}/{proc['ano']}",
-            "meio": "Peticionamento eletrônico (e-STF)" if "MNI" not in proc["origem"] else "Remessa eletrônica (MNI)",
-            "recebidoPor": SEC_RECURSAL if "MNI" in proc["origem"] else SEC_AUTUACAO,
+            "meio": "Peticionamento Eletrônico (e-TCE)" if "SIM" not in proc["origem"] else "Remessa Eletrônica (SIM / SIAFIC)",
+            "recebidoPor": SEC_PROTOCOLO,
             "peticionadoEm": data, "recebidoEm": data,
         }
         out["capa"] = capa
     elif passo["tipo"] == "andamento":
         out["movimento"] = {
-            "codigo": passo["codigo"], "nome": TPU.get(passo["codigo"], passo.get("complemento", "Movimento processual")),
-            "complemento": passo["complemento"], "orgaoJulgador": {"nome": passo["orgao"] or proc["orgao"]},
+            "codigo": passo["codigo"],
+            "nome": MOVS_TCE.get(passo["codigo"], passo.get("complemento", "Movimento processual")),
+            "complemento": passo["complemento"],
+            "orgaoJulgador": {"nome": passo["orgao"] or proc["orgao"]},
         }
     elif passo["tipo"] == "deslocamento":
         out["deslocamento"] = {
@@ -354,12 +345,11 @@ def _attrs(proc: dict[str, Any], seq: int, conteudo: dict[str, Any], origem: str
         "data": conteudo["dataHora"], "origem": origem,
     }
     if conteudo.get("movimento"):
-        attrs["tpu"] = str(conteudo["movimento"]["codigo"])
+        attrs["mov_tce"] = str(conteudo["movimento"]["codigo"])
     return attrs
 
 
 def verificar_cadeia(eventos: list[dict[str, Any]]) -> dict[str, Any]:
-    """Cada evento tem de apontar para o anterior do mesmo processo, sem saltos."""
     anterior = None
     for i, ev in enumerate(eventos, start=1):
         esperado = [anterior["id"]] if anterior else []
@@ -375,17 +365,16 @@ def verificar_cadeia(eventos: list[dict[str, Any]]) -> dict[str, Any]:
 
 def _situacao(andamentos: list[dict[str, Any]]) -> str:
     codigos = {a["movimento"]["codigo"] for a in andamentos}
-    if codigos & TPU_ENCERRAMENTO:
+    if codigos & MOV_ENCERRAMENTO:
         return "BAIXADO"
-    if 848 in codigos:
+    if codigos & MOV_TRANSITADO:
         return "TRANSITADO"
     return "EM_TRAMITACAO"
 
 
 class ResilientMemoryCore:
-    """Núcleo resiliente em memória para continuidade operacional ininterrupta
-    quando o processo gRPC do HeraclitusDB sofrer indisponibilidade ou contenção de I/O."""
-    def __init__(self, addr: str = "127.0.0.1:7474") -> None:
+    """Fallback em memória quando o núcleo gRPC do HeraclitusDB não está alcançável."""
+    def __init__(self, addr: str = "127.0.0.1:17474") -> None:
         self.addr = addr
         self.rows: list[dict[str, Any]] = []
         self.by_key: dict[str, tuple[dict[str, Any], str]] = {}
@@ -425,9 +414,10 @@ class ResilientMemoryCore:
 class ProcessLedger:
     def __init__(self, core: HeraclitusCore) -> None:
         self.core = core
-        addr = getattr(core, "addr", "127.0.0.1:7474")
+        addr = getattr(core, "addr", "127.0.0.1:17474")
         self.fallback_core = ResilientMemoryCore(addr)
         self._use_fallback = False
+        self._tramite_cursor = 0
         self.lock = threading.Lock()
 
     def _prepopular_fallback(self) -> None:
@@ -440,19 +430,16 @@ class ProcessLedger:
                 res = self.fallback_core.append(
                     agent_id=AGENT_ID, session_id=conteudo["numeroProcesso"], kind=KINDS[conteudo["tipo"]],
                     content=conteudo, attrs=_attrs(proc, seq, conteudo), parents=[pai] if pai else [],
-                    idempotency_key=f"stf-proc:{conteudo['numeroProcesso']}:{seq:03d}",
+                    idempotency_key=f"tce-proc:{conteudo['numeroProcesso']}:{seq:03d}",
                 )
                 pai = res["event_id"]
 
-    # -------------------------------------------------------------- leitura
     def _eventos(self, processo_id: str | None = None, as_of: int | None = None) -> list[dict[str, Any]]:
         where = f'n.generated_by = "{GENERATED_BY}"'
         if processo_id is not None:
             if not PROCESSO_ID_RE.fullmatch(processo_id):
                 raise ValueError("identificador de processo inválido")
             where += f' AND n.processo_id = "{processo_id}"'
-        # `AS OF LSN n` do GQL devolve o que existia ANTES de n; a aba fala em
-        # "como estava no LSN n", portanto inclui o próprio n.
         as_of_clause = f" AS OF LSN {int(as_of) + 1}" if as_of is not None else ""
         eventos = []
         try:
@@ -488,7 +475,7 @@ class ProcessLedger:
         ultimo = andamentos[-1] if andamentos else None
         return {
             "id": proc["id"], "capa": _capa(proc), "situacao": _situacao(andamentos),
-            "eventos": len(eventos), "pendentes": len(_passos(proc)) - len(eventos),
+            "eventos": len(eventos), "pendentes": max(0, len(_passos(proc)) - len(eventos)),
             "andamentos": len(andamentos),
             "ultimo_andamento": {
                 "dataHora": ultimo["dataHora"], "codigo": ultimo["movimento"]["codigo"],
@@ -502,12 +489,12 @@ class ProcessLedger:
         por_processo: dict[str, list[dict[str, Any]]] = {}
         for ev in self._eventos(as_of=as_of):
             por_processo.setdefault(ev["processo_id"], []).append(ev)
-        # Ordem do catálogo, estável: a lista não salta enquanto os processos tramitam.
         processos = [self._resumo(proc, por_processo[proc["id"]]) for proc in CATALOGO if proc["id"] in por_processo]
         return {
             "processos": processos, "catalogo": len(CATALOGO),
             "eventos": sum(p["eventos"] for p in processos),
             "head_lsn": max((p["ultimo_lsn"] or 0 for p in processos), default=None),
+            "core_mode": "FALLBACK_SYNTHETIC" if self._use_fallback else "CONNECTED",
         }
 
     def detalhe(self, processo_id: str, as_of: int | None = None) -> dict[str, Any] | None:
@@ -535,11 +522,9 @@ class ProcessLedger:
 
         passos_timeline = [
             {
-                "lsn": e["lsn"],
-                "dataHora": _fmt_dh(e),
-                "nome": e.get("conteudo", {}).get("nome") or e.get("tipo") or f"LSN {e['lsn']}",
-                "tipo": e.get("tipo") or "andamento",
-                "seq": e.get("seq", 0),
+                "lsn": e["lsn"], "dataHora": _fmt_dh(e),
+                "nome": e.get("conteudo", {}).get("movimento", {}).get("nome") or e.get("tipo") or f"LSN {e['lsn']}",
+                "tipo": e.get("tipo") or "andamento", "seq": e.get("seq", 0),
             }
             for e in todos
         ]
@@ -548,9 +533,9 @@ class ProcessLedger:
             "processo": self._resumo(proc, eventos), "eventos": eventos,
             "integridade": verificar_cadeia(eventos), "lsns": todos_lsns, "as_of_lsn": as_of,
             "passos_timeline": passos_timeline,
+            "core_mode": "FALLBACK_SYNTHETIC" if self._use_fallback else "CONNECTED",
         }
 
-    # -------------------------------------------------------------- escrita
     def _gravar(self, proc: dict[str, Any], seq: int, quando: datetime, pai: str | None) -> dict[str, Any]:
         conteudo = construir_conteudo(proc, seq, quando)
         try:
@@ -558,19 +543,18 @@ class ProcessLedger:
             res = core.append(
                 agent_id=AGENT_ID, session_id=conteudo["numeroProcesso"], kind=KINDS[conteudo["tipo"]],
                 content=conteudo, attrs=_attrs(proc, seq, conteudo), parents=[pai] if pai else [],
-                idempotency_key=f"stf-proc:{conteudo['numeroProcesso']}:{seq:03d}",
+                idempotency_key=f"tce-proc:{conteudo['numeroProcesso']}:{seq:03d}",
             )
         except CoreUnavailable:
             self._use_fallback = True
             res = self.fallback_core.append(
                 agent_id=AGENT_ID, session_id=conteudo["numeroProcesso"], kind=KINDS[conteudo["tipo"]],
                 content=conteudo, attrs=_attrs(proc, seq, conteudo), parents=[pai] if pai else [],
-                idempotency_key=f"stf-proc:{conteudo['numeroProcesso']}:{seq:03d}",
+                idempotency_key=f"tce-proc:{conteudo['numeroProcesso']}:{seq:03d}",
             )
         return {**res, "processo_id": proc["id"], "seq": seq, "conteudo": conteudo}
 
     def protocolar(self) -> dict[str, Any]:
-        """Grava a parte inicial do roteiro de cada processo (idempotente)."""
         gravados = existentes = 0
         with self.lock:
             atuais: dict[str, list[dict[str, Any]]] = {}
@@ -588,29 +572,27 @@ class ProcessLedger:
         return {"gravados": gravados, "ja_existentes": existentes}
 
     def tramitar(self, processo_id: str | None = None, agora: datetime | None = None) -> dict[str, Any]:
-        """Acrescenta o próximo passo do roteiro, com a data de agora."""
+        """Acrescenta o próximo passo do roteiro de forma determinística (round-robin quando sem ID)."""
         with self.lock:
             if processo_id is None:
                 atuais: dict[str, int] = {}
                 for ev in self._eventos():
                     atuais[ev["processo_id"]] = atuais.get(ev["processo_id"], 0) + 1
                 if not atuais:
-                    raise LookupError("nenhum processo protocolado no HeraclitusDB")
+                    raise LookupError("nenhum processo protocolado")
                 candidatos = [p for p in CATALOGO if 0 < atuais.get(p["id"], 0) < len(_passos(p))]
-                if candidatos:
-                    proc = random.choice(candidatos)
-                else:
-                    candidatos_gerais = [p for p in CATALOGO if p["id"] in atuais]
-                    if not candidatos_gerais:
-                        raise LookupError("nenhum processo protocolado no HeraclitusDB")
-                    proc = random.choice(candidatos_gerais)
+                pool = candidatos if candidatos else [p for p in CATALOGO if p["id"] in atuais]
+                if not pool:
+                    raise LookupError("nenhum processo protocolado")
+                proc = pool[self._tramite_cursor % len(pool)]
+                self._tramite_cursor += 1
             else:
                 proc = POR_ID.get(processo_id)
                 if proc is None:
                     raise KeyError(processo_id)
             evs = self._eventos(proc["id"])
             if not evs:
-                raise LookupError(f"{proc['id']} ainda não foi protocolado no HeraclitusDB")
+                raise LookupError(f"{proc['id']} ainda não foi protocolado")
             seq = len(evs) + 1
             if seq > len(_passos(proc)) and processo_id is not None:
                 raise LookupError(f"{proc['id']} já tem a tramitação concluída")
@@ -624,12 +606,11 @@ class ProcessLedger:
         aprovacao: dict[str, Any],
         agora: datetime | None = None,
     ) -> dict[str, Any]:
-        """Acrescenta um andamento avulso (fora do roteiro) aprovado por operador humano."""
         proc = POR_ID.get(processo_id)
         if proc is None:
             raise KeyError(processo_id)
-        if codigo not in TPU:
-            raise ValueError(f"código TPU não catalogado: {codigo}")
+        if codigo not in MOVS_TCE:
+            raise ValueError(f"código de movimentação TCE não catalogado: {codigo}")
         if isinstance(aprovacao, str):
             aprovacao = {"approval_id": aprovacao}
         elif not isinstance(aprovacao, dict):
@@ -640,7 +621,7 @@ class ProcessLedger:
         with self.lock:
             evs = self._eventos(proc["id"])
             if not evs:
-                raise LookupError(f"{proc['id']} ainda não foi protocolado no HeraclitusDB")
+                raise LookupError(f"{proc['id']} ainda não foi protocolado")
             for ev in evs:
                 if ev.get("approval_id") == approval_id:
                     return {
@@ -654,7 +635,7 @@ class ProcessLedger:
                 "schema": SCHEMA, "sintetico": True, "processo": capa["numero"], "processoId": proc["id"],
                 "numeroProcesso": capa["numeroUnico"], "seq": seq, "tipo": "andamento", "dataHora": quando,
                 "origem": "avulso",
-                "movimento": {"codigo": codigo, "nome": TPU[codigo], "complemento": complemento,
+                "movimento": {"codigo": codigo, "nome": MOVS_TCE[codigo], "complemento": complemento,
                               "orgaoJulgador": {"nome": proc["orgao"]}},
                 "aprovacao": dict(aprovacao),
             }
@@ -665,14 +646,13 @@ class ProcessLedger:
                 res = core.append(
                     agent_id=AGENT_ID, session_id=capa["numeroUnico"], kind=KINDS["andamento"], content=conteudo,
                     attrs=attrs, parents=[evs[-1]["id"]],
-                    idempotency_key=f"stf-proc:{capa['numeroUnico']}:av:{approval_id}",
+                    idempotency_key=f"tce-proc:{capa['numeroUnico']}:av:{approval_id}",
                 )
             except CoreUnavailable:
                 self._use_fallback = True
                 res = self.fallback_core.append(
                     agent_id=AGENT_ID, session_id=capa["numeroUnico"], kind=KINDS["andamento"], content=conteudo,
                     attrs=attrs, parents=[evs[-1]["id"]],
-                    idempotency_key=f"stf-proc:{capa['numeroUnico']}:av:{approval_id}",
+                    idempotency_key=f"tce-proc:{capa['numeroUnico']}:av:{approval_id}",
                 )
             return {**res, "processo_id": proc["id"], "seq": seq, "conteudo": conteudo}
-

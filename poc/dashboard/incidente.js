@@ -29,7 +29,7 @@
 
   async function getJson(path) {
     const response = await fetch(path.replace(/^\//, ''), {
-      headers: { 'X-STF-POC': '1' }, cache: 'no-store'
+      headers: { 'X-TCE-POC': '1' }, cache: 'no-store'
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     try {
@@ -43,7 +43,7 @@
     try {
       if (!demoCatalog.length) {
         const [stf, hdb, profile] = await Promise.all([
-          getJson('/api/stf-attacks').catch(() => ({ attacks: [] })),
+          getJson('/api/tce-attacks').catch(() => ({ attacks: [] })),
           getJson('/api/heraclitus-attacks').catch(() => ({ attacks: [] })),
           getJson('/api/demo-profile').catch(() => ({ weights: {} }))
         ]);
@@ -53,13 +53,13 @@
       try {
         const ledger = await getJson('/api/heraclitus-events?limit=1000');
         if (ledger && ledger.status === 'PASS') {
-          demoEvents = (ledger.data?.events || []).filter(event => event.campaign_id === 'STF-DEMO-SIMULATION');
+          demoEvents = (ledger.data?.events || []).filter(event => event.campaign_id === 'TCE-DEMO-SIMULATION');
         }
       } catch (_) {}
       if (!demoEvents.length && snapshot?.events) {
         demoEvents = snapshot.events.filter(e => e.simulation || String(e.type || '').startsWith('demo.')).map(e => ({
           attack_id: e.details?.attack_id || (e.type ? e.type.replace('demo.attack.', 'demo-') : 'demo-atk'),
-          campaign_id: 'STF-DEMO-SIMULATION',
+          campaign_id: 'TCE-DEMO-SIMULATION',
           lsn: e.lsn,
           reason_code: e.reason_code || (e.outcome === 'PASS' ? 'DEMO_TARGET_REACHED' : e.outcome === 'DENY' ? 'DEMO_BLOCKED' : 'DEMO_DEFENDED'),
         }));
@@ -107,7 +107,7 @@
   function processId(s) {
     const target = s?.case_state?.id;
     const match = typeof target === 'string' && target.match(/\/([A-Z]{2,5}-\d{6})$/);
-    return match ? match[1] : 'RE-000001';
+    return match ? match[1] : 'PCA-000001';
   }
 
   function relevantEvents(s) {
@@ -189,7 +189,7 @@
       const actionBtn = atkId ? `
         <div style="margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap;">
           <button type="button" class="btn tiny ghost" onclick="event.stopPropagation(); goToAttack('${atkId}')">🎯 Localizar Ataque na Aba 1 ➔</button>
-          ${atkId === 'IA_ZAN_05' ? `<button type="button" class="btn tiny primary" onclick="event.stopPropagation(); goToDefesaZanin('IA_ZAN_05')">🏛️ Ver Perícia na Defesa Zanin</button>` : ''}
+          ${atkId === 'IA_DOC_05' ? `<button type="button" class="btn tiny primary" onclick="event.stopPropagation(); goToDefesaZanin('IA_DOC_05')">🏛️ Ver Perícia na Firewall Documental</button>` : ''}
         </div>
       ` : '';
       const effect = decision ? `<div class="inc360-event-effect">Gateway: <strong>${clean(decision.outcome || event.outcome)}</strong> · upstream Δ ${event.upstream_delta === null || event.upstream_delta === undefined ? '—' : clean(event.upstream_delta)}${receipt ? ' · recibo local presente' : ''}${reason}</div>` : '';
@@ -353,7 +353,7 @@
       if (typeof api === 'function') {
         await api('/api/run', { method: 'POST' });
       } else {
-        await fetch('api/run', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-STF-POC': '1' } });
+        await fetch('api/run', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-TCE-POC': '1' } });
       }
       await refreshIncidente360();
       if (typeof toast === 'function') toast('🚨 Incidente correlacionado e registrado no HeraclitusDB!');

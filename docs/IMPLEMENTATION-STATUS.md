@@ -30,7 +30,9 @@ Este documento separa capacidades realmente executadas e calculadas pelo código
 | Adapter & Surface Health | IMPLEMENTADO | `poc/heraclitus_adapter.py` monitora status `CONNECTED`, `DEGRADED` e `UNAVAILABLE` em loopback |
 | Acompanhamento Processual (Ledger gRPC) | IMPLEMENTADO | `poc/processos.py` e `poc/heraclitus_core.py` (Append imutável com `parents`, idempotência e consulta GQL `AS OF LSN`) |
 | Defesa Documental / Prompt Injection Lab | IMPLEMENTADO NO HARNESS | `poc/zanin_defense.py`: parser multi-camada, findings explicáveis, defesa em 2 barreiras (detector miss $\rightarrow$ gateway deny com `upstream_delta=0`), Evidence Bundle e offline verifier |
-| HTTP smoke & Suite de Testes | IMPLEMENTADO | 119 testes unitários + smoke HTTP loopback validando endpoints e CSRF |
+| HTTP smoke & Suite de Testes | IMPLEMENTADO | 126 testes unitários + smoke HTTP loopback validando endpoints e CSRF |
+| Catálogo TCE-CE / SPEC-0029 | IMPLEMENTADO NA POC | 69 entradas de referência, filtros e status NOT_CONFIGURED para integração live |
+| Firewall Documental / SPEC-0028 | IMPLEMENTADO NA POC | Quarentena, DATA_ONLY, bypass do detector com Policy Gateway fail-closed e bundle verificável |
 
 ## Sintético por Desenho (Safety by Construction)
 

@@ -36,7 +36,7 @@
     try {
       const res = await fetch('api/interop/reconciliar', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-STF-POC': '1' }
+        headers: { 'Content-Type': 'application/json', 'X-TCE-POC': '1' }
       }).then(r => r.json());
       if (res.remessas && Array.isArray(res.remessas)) {
         remessas = res.remessas;
@@ -59,7 +59,7 @@
     try {
       const res = await fetch('api/interop/testar-duplicata', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-STF-POC': '1' }
+        headers: { 'Content-Type': 'application/json', 'X-TCE-POC': '1' }
       }).then(r => r.json());
       if (res && res.id) {
         remessas.unshift(res);
@@ -85,7 +85,7 @@
           <div>
             <span class="interop-eyebrow">PADRÃO CNJ MNI &amp; DATAJUD</span>
             <h2>Interoperabilidade e Reconciliação</h2>
-            <p>Rastreamento de remessas processuais entre o STF e tribunais estaduais/federais com recibos de entrega e garantia de idempotência no HeraclitusDB.</p>
+            <p>Rastreamento de remessas processuais entre o TCE e tribunais estaduais/federais com recibos de entrega e garantia de idempotência no HeraclitusDB.</p>
           </div>
           <div class="interop-status-badge">
             <span>●</span>
@@ -183,7 +183,7 @@
             <div style="background: #fafcff; border: 1px solid var(--gov-border); border-radius: 6px; padding: 12px; font-size: 12px; color: var(--gov-text); display: flex; flex-direction: column; gap: 8px;">
               <strong style="color: var(--gov-blue-primary);">Como o HeraclitusDB protege o processo:</strong>
               <div>
-                <strong>1. Chave Determinística:</strong> Toda remessa MNI possui uma chave única indexada em árvore (ex: <code>stf-proc:numero_unico:seq</code>).
+                <strong>1. Chave Determinística:</strong> Toda remessa MNI possui uma chave única indexada em árvore (ex: <code>tce-proc:numero_unico:seq</code>).
               </div>
               <div>
                 <strong>2. Append Deduplicado:</strong> Se a mesma chave chega com o mesmo conteúdo, o banco retorna o LSN já gravado com <code>deduplicated=true</code> sem criar um segundo andamento repetido.

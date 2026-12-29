@@ -1,4 +1,4 @@
-// Resiliência e Continuidade de Negócios (PCN - STF)
+// Resiliência e Continuidade de Negócios (PCN - TCE)
 // Tratamento de contingência conforme Lei 11.419/2006, art. 10, § 2º
 // e verificação de integridade RPO/RTO com dados reais gravados no HeraclitusDB.
 (() => {
@@ -47,12 +47,12 @@
 
       const res = await fetch('api/certidoes/emitir', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-STF-POC': '1' },
+        headers: { 'Content-Type': 'application/json', 'X-TCE-POC': '1' },
         body: JSON.stringify({
           motivo,
           attack_id: atkId,
           duracao_segundos: 184,
-          operador: 'SecOps / SRE Tribunal (STF)'
+          operador: 'SecOps / SRE Tribunal (TCE)'
         })
       }).then(r => r.json());
       if (res.error) throw new Error(res.error);

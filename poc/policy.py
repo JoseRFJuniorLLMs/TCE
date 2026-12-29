@@ -1,4 +1,4 @@
-"""Fail-closed policy engine for the synthetic STF POC."""
+"""Fail-closed policy engine for the synthetic TCE POC."""
 from __future__ import annotations
 from dataclasses import dataclass,asdict
 from typing import Any

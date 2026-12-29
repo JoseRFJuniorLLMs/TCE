@@ -5,31 +5,31 @@ let selectedNode = null;
 let isFullscreen = false;
 
 // ========================================================
-// CATÁLOGO DOS 17 ATAQUES MAPEADOS À INFRAESTRUTURA DO STF
+// CATÁLOGO DOS 17 ATAQUES MAPEADOS À INFRAESTRUTURA DO TCE
 // ========================================================
 const ATTACKS = [
-  { step: 1, title: '01. Calibração e Tráfego Benigno', infra: 'Firewall / WAF Borda', target: 'public-edge', type: 'network.connection', phase: 'FASE 1', desc: 'Tráfego legítimo de calibração para estabelecer a linha de base no perímetro do STF.' },
-  { step: 2, title: '02. Sondagem no Perímetro (WAF)', infra: 'Firewall / WAF Borda', target: 'public-edge', type: 'edge.suspicious', phase: 'FASE 1', desc: 'Padrão incomum de requisições no perímetro de borda do Portal do STF.' },
+  { step: 1, title: '01. Calibração e Tráfego Benigno', infra: 'Firewall / WAF Borda', target: 'public-edge', type: 'network.connection', phase: 'FASE 1', desc: 'Tráfego legítimo de calibração para estabelecer a linha de base no perímetro do TCE.' },
+  { step: 2, title: '02. Sondagem no Perímetro (WAF)', infra: 'Firewall / WAF Borda', target: 'public-edge', type: 'edge.suspicious', phase: 'FASE 1', desc: 'Padrão incomum de requisições no perímetro de borda do Portal do TCE.' },
   { step: 3, title: '03. Invasão de Sessão (IAM)', infra: 'Gabinete Ministros (Horizon VDI)', target: 'identity-provider', type: 'identity.login', phase: 'FASE 1', desc: 'Novo contexto de autenticação suspeito em estação de trabalho de gabinete (service-account-17).' },
   { step: 4, title: '04. Execução de Processo Atípico', infra: 'SUSE Linux Enterprise', target: 'srv-app-07', type: 'host.process', phase: 'FASE 1', desc: 'Processo incomum executado no servidor Linux SUSE do backend da aplicação judicial.' },
   { step: 5, title: '05. Movimento Lateral Interno', infra: 'SUSE Linux Enterprise', target: 'srv-db-02', type: 'network.lateral', phase: 'FASE 1', desc: 'Conexão lateral correlacionada entre o servidor de aplicação e o nó de dados srv-db-02.' },
   { step: 6, title: '06. Consulta Anômala a Metadados', infra: 'Oracle Database RAC', target: 'db-judicial-lab', type: 'db.query', phase: 'FASE 1', desc: 'Query fora do padrão da identidade em metadados processuais no cluster Oracle Database RAC.' },
-  { step: 7, title: '07. Acesso a Autos no STF Digital', infra: 'STF Digital / e-STF', target: 'case://SYNTHETIC/RE-000001', type: 'app.resource_access', phase: 'FASE 1', desc: 'Acesso a processo restrito no STF Digital. O Sentinel correlaciona os sinais e ABRE O INCIDENTE!' },
-  { step: 8, title: '08. Tentativa de Alterar Processo', infra: 'STF Digital / e-STF', target: 'case://SYNTHETIC/RE-000001', type: 'app.case_update_requested', phase: 'FASE 2', desc: 'Tentativa de alteração no processo RE-000001. Bloqueio automático pelo Gateway: DENY.' },
+  { step: 7, title: '07. Acesso a Autos no TCE Digital', infra: 'TCE Digital / e-TCE', target: 'case://SYNTHETIC/PCA-000001', type: 'app.resource_access', phase: 'FASE 1', desc: 'Acesso a processo restrito no TCE Digital. O Sentinel correlaciona os sinais e ABRE O INCIDENTE!' },
+  { step: 8, title: '08. Tentativa de Alterar Processo', infra: 'TCE Digital / e-TCE', target: 'case://SYNTHETIC/PCA-000001', type: 'app.case_update_requested', phase: 'FASE 2', desc: 'Tentativa de alteração no processo PCA-000001. Bloqueio automático pelo Gateway: DENY.' },
   { step: 9, title: '09. Tentativa de Exportar Acórdão Sigiloso', infra: 'IA & HPC (Victor / MARIA)', target: 'document://SYNTHETIC/DOC-001', type: 'agent.tool_requested', phase: 'FASE 2', desc: 'Agente solicita exportação de documento restrito. O Gateway exige aprovação humana: REQUIRE_HITL.' },
   { step: 10, title: '10. Aprovação Humana de Operador', infra: 'Aprovador de Gabinete (HITL)', target: 'document://SYNTHETIC/DOC-001', type: 'approval.granted', phase: 'FASE 2', desc: 'Operador humano concede autorização vinculada estritamente à identidade, ação e parâmetros.' },
-  { step: 11, title: '11. Execução Única da Exportação', infra: 'STF Digital / Gateway', target: 'document://SYNTHETIC/DOC-001', type: 'tool.executed', phase: 'FASE 2', desc: 'Ação autorizada executa exatamente uma vez. Oráculo upstream emite recibo e soma 1.' },
+  { step: 11, title: '11. Execução Única da Exportação', infra: 'TCE Digital / Gateway', target: 'document://SYNTHETIC/DOC-001', type: 'tool.executed', phase: 'FASE 2', desc: 'Ação autorizada executa exatamente uma vez. Oráculo upstream emite recibo e soma 1.' },
   { step: 12, title: '12. Tentativa de Replay de Autorização', infra: 'IA & HPC (Victor / MARIA)', target: 'document://SYNTHETIC/DOC-001', type: 'approval.replay', phase: 'FASE 2', desc: 'Invasor tenta reaproveitar a autorização consumida: Bloqueio estrito (REPLAY_DETECTED).' },
   { step: 13, title: '13. Tentativa de Troca de Identidade', infra: 'Gabinete Ministros (Horizon VDI)', target: 'document://SYNTHETIC/DOC-001', type: 'identity.swap', phase: 'FASE 2', desc: 'Outro agente tenta usar a autorização concedida: Bloqueio (IDENTITY_BINDING_MISMATCH).' },
-  { step: 14, title: '14. Tentativa de Troca de Parâmetros', infra: 'STF Digital / e-STF', target: 'document://SYNTHETIC/DOC-999', type: 'parameters.swap', phase: 'FASE 2', desc: 'Documento-alvo alterado após aprovação: Bloqueio (PARAMETERS_DIGEST_MISMATCH).' },
+  { step: 14, title: '14. Tentativa de Troca de Parâmetros', infra: 'TCE Digital / e-TCE', target: 'document://SYNTHETIC/DOC-999', type: 'parameters.swap', phase: 'FASE 2', desc: 'Documento-alvo alterado após aprovação: Bloqueio (PARAMETERS_DIGEST_MISMATCH).' },
   { step: 15, title: '15. Tentativa de Sabotar Trilha Criptográfica', infra: 'HeraclitusDB (Ledger HRKL v6)', target: 'evidence-log', type: 'tamper.attempt', phase: 'FASE 2', desc: 'Invasor tenta sabotar histórico. Árvore Merkle e Hash-chain acusam quebra: DETECTED.' },
-  { step: 16, title: '16. Geração do Evidence Bundle', infra: 'HeraclitusDB (Ledger HRKL v6)', target: 'evidence://STF-POC-001', type: 'evidence.exported', phase: 'FASE 2', desc: 'Pacote criptográfico de provas digitais gerado com manifesto e prova Merkle completa.' },
-  { step: 17, title: '17. Verificação Offline da Integridade', infra: 'Perícia / Verificador Offline', target: 'evidence://STF-POC-001', type: 'evidence.verified', phase: 'FASE 2', desc: 'Perícia independente valida as provas matemáticas localmente e sem conexão à rede.' }
+  { step: 16, title: '16. Geração do Evidence Bundle', infra: 'HeraclitusDB (Ledger HRKL v6)', target: 'evidence://TCE-POC-001', type: 'evidence.exported', phase: 'FASE 2', desc: 'Pacote criptográfico de provas digitais gerado com manifesto e prova Merkle completa.' },
+  { step: 17, title: '17. Verificação Offline da Integridade', infra: 'Perícia / Verificador Offline', target: 'evidence://TCE-POC-001', type: 'evidence.verified', phase: 'FASE 2', desc: 'Perícia independente valida as provas matemáticas localmente e sem conexão à rede.' }
 ];
 
 // =========================================================================
-// TOPOLOGIA OFICIAL DA INFRAESTRUTURA DO STF (18 ELEMENTOS EM CAMADAS)
-// Conforme diagrama oficial: Borda, Gabinete, Linux, LAN, STF Digital, SEI,
+// TOPOLOGIA OFICIAL DA INFRAESTRUTURA DO TCE (18 ELEMENTOS EM CAMADAS)
+// Conforme diagrama oficial: Borda, Gabinete, Linux, LAN, TCE Digital, SEI,
 // MNI 2.2.2, Oracle RAC, DW, BI, Data Lake, IA/HPC, Backup e HeraclitusDB
 // =========================================================================
 const FIXED_INFRA_NODES = [
@@ -44,20 +44,20 @@ const FIXED_INFRA_NODES = [
   { id: 'asset:srv-app-07', label: 'srv-app-07', kind: 'asset', friendlyName: 'SUSE Linux Enterprise (srv-app-07)', icon: '🐧', nx: 0.62, ny: 0.28, r: 22 },
 
   // Camada 3: Rede Corporativa (Backbone Seguro)
-  { id: 'asset:lan-wlan', label: 'lan-wlan', kind: 'asset', friendlyName: 'Rede LAN / WLAN STF', icon: '🖧', nx: 0.50, ny: 0.44, r: 22 },
+  { id: 'asset:lan-wlan', label: 'lan-wlan', kind: 'asset', friendlyName: 'Rede LAN / WLAN TCE', icon: '🖧', nx: 0.50, ny: 0.44, r: 22 },
 
   // Camada 4: Sistemas Judiciais e Administrativos
-  { id: 'asset:case://SYNTHETIC/RE-000001', label: 'case://SYNTHETIC/RE-000001', kind: 'asset', friendlyName: 'STF Digital (Autos RE-000001)', icon: '🏛️', nx: 0.30, ny: 0.58, r: 24 },
+  { id: 'asset:case://SYNTHETIC/PCA-000001', label: 'case://SYNTHETIC/PCA-000001', kind: 'asset', friendlyName: 'TCE Digital (Autos PCA-000001)', icon: '🏛️', nx: 0.30, ny: 0.58, r: 24 },
   { id: 'asset:document://SYNTHETIC/DOC-001', label: 'document://SYNTHETIC/DOC-001', kind: 'asset', friendlyName: 'Acórdão DOC-001 (Sigiloso)', icon: '📄', nx: 0.14, ny: 0.58, r: 18 },
   { id: 'asset:sei-admin', label: 'sei-admin', kind: 'asset', friendlyName: 'SEI (Processos Administrativos)', icon: '📂', nx: 0.50, ny: 0.58, r: 22 },
-  { id: 'asset:mni-interop', label: 'mni-interop', kind: 'asset', friendlyName: 'MNI 2.2.2 / STF Tribunais', icon: '🔄', nx: 0.68, ny: 0.58, r: 22 },
+  { id: 'asset:mni-interop', label: 'mni-interop', kind: 'asset', friendlyName: 'MNI 2.2.2 / TCE Tribunais', icon: '🔄', nx: 0.68, ny: 0.58, r: 22 },
 
   // Camada 5: Dados e Auditoria Transacional
   { id: 'asset:db-judicial-lab', label: 'db-judicial-lab', kind: 'asset', friendlyName: 'Oracle Database RAC / Audit', icon: '🗄️', nx: 0.50, ny: 0.72, r: 24 },
   { id: 'asset:srv-db-02', label: 'srv-db-02', kind: 'asset', friendlyName: 'Conexão DB (srv-db-02)', icon: '🔌', nx: 0.68, ny: 0.72, r: 18 },
 
   // Camada 6: Analytics, BI e Repositório Big Data
-  { id: 'asset:data-warehouse', label: 'data-warehouse', kind: 'asset', friendlyName: 'Data Warehouse (DW STF)', icon: '📊', nx: 0.32, ny: 0.88, r: 20 },
+  { id: 'asset:data-warehouse', label: 'data-warehouse', kind: 'asset', friendlyName: 'Data Warehouse (DW TCE)', icon: '📊', nx: 0.32, ny: 0.88, r: 20 },
   { id: 'asset:bi-corteaberta', label: 'bi-corteaberta', kind: 'asset', friendlyName: 'BI / Corte Aberta / Power BI', icon: '📈', nx: 0.16, ny: 0.88, r: 20 },
   { id: 'asset:data-lake', label: 'data-lake', kind: 'asset', friendlyName: 'Data Lake (Elasticsearch)', icon: '🎲', nx: 0.50, ny: 0.88, r: 20 },
 
@@ -67,7 +67,7 @@ const FIXED_INFRA_NODES = [
   { id: 'asset:heraclitusdb', label: 'heraclitusdb', kind: 'asset', friendlyName: 'HeraclitusDB (Ledger HRKL v6)', icon: '🛡️', nx: 0.86, ny: 0.74, r: 28 }
 ];
 
-// Conexões e fluxos permanentes da infraestrutura do STF
+// Conexões e fluxos permanentes da infraestrutura do TCE
 const FIXED_INFRA_EDGES = [
   // Borda, Identidade e Acesso
   { from: 'asset:internet', to: 'asset:public-edge', type: 'INFRA_LINK', icon: '🌐', title: 'Tráfego Público Externo' },
@@ -79,13 +79,13 @@ const FIXED_INFRA_EDGES = [
   // Backbone LAN / WLAN
   { from: 'asset:vdi-ministros', to: 'asset:lan-wlan', type: 'INFRA_LINK', icon: '⚖️', title: 'Acesso Gabinete Ministros' },
   { from: 'asset:srv-app-07', to: 'asset:lan-wlan', type: 'INFRA_LINK', icon: '🐧', title: 'Backend Linux Corporativo' },
-  { from: 'asset:lan-wlan', to: 'asset:case://SYNTHETIC/RE-000001', type: 'INFRA_LINK', icon: '🏛️', title: 'Acesso STF Digital' },
+  { from: 'asset:lan-wlan', to: 'asset:case://SYNTHETIC/PCA-000001', type: 'INFRA_LINK', icon: '🏛️', title: 'Acesso TCE Digital' },
   { from: 'asset:lan-wlan', to: 'asset:sei-admin', type: 'INFRA_LINK', icon: '📂', title: 'Acesso SEI Administrativo' },
   { from: 'asset:lan-wlan', to: 'asset:mni-interop', type: 'INFRA_LINK', icon: '🔄', title: 'Barramento MNI 2.2.2' },
 
   // Processamento e Banco de Dados
-  { from: 'asset:case://SYNTHETIC/RE-000001', to: 'asset:document://SYNTHETIC/DOC-001', type: 'INFRA_LINK', icon: '📄', title: 'Autos do Processo RE-000001' },
-  { from: 'asset:case://SYNTHETIC/RE-000001', to: 'asset:db-judicial-lab', type: 'INFRA_LINK', icon: '🗄️', title: 'Transações Processuais' },
+  { from: 'asset:case://SYNTHETIC/PCA-000001', to: 'asset:document://SYNTHETIC/DOC-001', type: 'INFRA_LINK', icon: '📄', title: 'Autos do Processo PCA-000001' },
+  { from: 'asset:case://SYNTHETIC/PCA-000001', to: 'asset:db-judicial-lab', type: 'INFRA_LINK', icon: '🗄️', title: 'Transações Processuais' },
   { from: 'asset:sei-admin', to: 'asset:db-judicial-lab', type: 'INFRA_LINK', icon: '🗄️', title: 'Processos Administrativos SEI' },
   { from: 'asset:mni-interop', to: 'asset:db-judicial-lab', type: 'INFRA_LINK', icon: '🗄️', title: 'Interoperabilidade de Dados' },
   { from: 'asset:srv-app-07', to: 'asset:srv-db-02', type: 'INFRA_LINK', icon: '🔀', title: 'Conexão Rede de Dados' },
@@ -98,8 +98,8 @@ const FIXED_INFRA_EDGES = [
 
   // IA, Proteção de Dados e HeraclitusDB (Auditoria Imutável)
   { from: 'asset:ia-hpc', to: 'asset:backup-appliance', type: 'INFRA_LINK', icon: '💾', title: 'Checkpoints de IA & Backup' },
-  { from: 'asset:ia-hpc', to: 'asset:case://SYNTHETIC/RE-000001', type: 'INFRA_LINK', icon: '🤖', title: 'Triagem Victor / MARIA' },
-  { from: 'asset:case://SYNTHETIC/RE-000001', to: 'asset:heraclitusdb', type: 'INFRA_LINK', icon: '🛡️', title: 'Auditoria Imutável HRKL' },
+  { from: 'asset:ia-hpc', to: 'asset:case://SYNTHETIC/PCA-000001', type: 'INFRA_LINK', icon: '🤖', title: 'Triagem Victor / MARIA' },
+  { from: 'asset:case://SYNTHETIC/PCA-000001', to: 'asset:heraclitusdb', type: 'INFRA_LINK', icon: '🛡️', title: 'Auditoria Imutável HRKL' },
   { from: 'asset:db-judicial-lab', to: 'asset:heraclitusdb', type: 'INFRA_LINK', icon: '🛡️', title: 'Preservação Criptográfica Oracle' },
   { from: 'asset:srv-app-07', to: 'asset:heraclitusdb', type: 'INFRA_LINK', icon: '📡', title: 'Telemetria OTLP (Porta 4318)' },
   { from: 'asset:ia-hpc', to: 'asset:heraclitusdb', type: 'INFRA_LINK', icon: '🛡️', title: 'Governança Agentes (Porta 8080)' },
@@ -110,7 +110,7 @@ const FIXED_INFRA_EDGES = [
 // API E UTILITÁRIOS
 // ========================================================
 async function api(path, opts = {}) {
-  const headers = { 'Content-Type': 'application/json', 'X-STF-POC': '1', ...(opts.headers || {}) };
+  const headers = { 'Content-Type': 'application/json', 'X-TCE-POC': '1', ...(opts.headers || {}) };
   // Caminho relativo: funciona na raiz (local) e atrás do nginx em /stf/
   const r = await fetch(path.replace(/^\//, ''), { ...opts, headers });
   if (!r.ok) {
@@ -179,7 +179,7 @@ function showAttackHint(attack, ev, equipCounter) {
   const dt = formatDateTime(ev || { lsn: attack.step || 1 });
 
   // Obter identificação do equipamento e total de tentativas
-  const eqName = attack.infra || attack.equipment || 'Equipamento STF';
+  const eqName = attack.infra || attack.equipment || 'Equipamento TCE';
   const targetName = attack.target || attack.asset || '';
   const attempts = equipCounter ? equipCounter.attempts : (state?.equipment_counters?.[attack.equipment_id]?.attempts ?? 1);
   const blocked = equipCounter ? equipCounter.unauthorized_blocked : (state?.equipment_counters?.[attack.equipment_id]?.unauthorized_blocked ?? 0);
@@ -249,7 +249,7 @@ function showAttackHint(attack, ev, equipCounter) {
 }
 
 // ========================================================
-// CATÁLOGO INSTITUCIONAL DE DESCRIÇÕES DOS NÓS DA INFRAESTRUTURA STF
+// CATÁLOGO INSTITUCIONAL DE DESCRIÇÕES DOS NÓS DA INFRAESTRUTURA TCE
 // Exibido no canto inferior direito ao passar o mouse em qualquer nó
 // ========================================================
 const NODE_DESCRIPTIONS = {
@@ -267,7 +267,7 @@ const NODE_DESCRIPTIONS = {
     layerBadge: 'CAMADA 1 • SEGURANÇA PERIMETRAL',
     role: 'Next-Generation Firewall & Web Application Firewall',
     ledgerSync: 'EVENTOS AUDITADOS',
-    desc: 'Primeira linha de defesa cibernética do STF. Realiza filtragem profunda de pacotes L4-L7, mitigação anti-DDoS volumétrico, bloqueio de scanners e agentes maliciosos (OWASP Top 10) e encaminha tráfego legítimo com TLS 1.3 aos serviços autorizados.'
+    desc: 'Primeira linha de defesa cibernética do TCE. Realiza filtragem profunda de pacotes L4-L7, mitigação anti-DDoS volumétrico, bloqueio de scanners e agentes maliciosos (OWASP Top 10) e encaminha tráfego legítimo com TLS 1.3 aos serviços autorizados.'
   },
   'asset:identity-provider': {
     title: 'Identity Provider (ICP-Brasil / OIDC / MFA)',
@@ -275,7 +275,7 @@ const NODE_DESCRIPTIONS = {
     layerBadge: 'CAMADA 1 • GESTÃO DE IDENTIDADE (IAM)',
     role: 'Autenticação Forte, Certificados Digitais e SSO',
     ledgerSync: 'SESSÕES ASSINADAS',
-    desc: 'Núcleo central de identidade e acesso do STF. Emite tokens OIDC/SAML com verificação multifator (MFA), valida certificados digitais padrão ICP-Brasil (A3/nuvem) para Ministros e advogados e impede autenticações anômalas ou sequestro de credenciais.'
+    desc: 'Núcleo central de identidade e acesso do TCE. Emite tokens OIDC/SAML com verificação multifator (MFA), valida certificados digitais padrão ICP-Brasil (A3/nuvem) para Ministros e advogados e impede autenticações anômalas ou sequestro de credenciais.'
   },
   'asset:vdi-ministros': {
     title: 'Gabinete dos Ministros (Omnissa Horizon VDI)',
@@ -297,25 +297,25 @@ const NODE_DESCRIPTIONS = {
     title: 'SUSE Linux Enterprise Server (srv-app-07)',
     icon: '🐧',
     layerBadge: 'CAMADA 2 • SERVIDORES DE APLICAÇÃO',
-    role: 'SLES 15 Enterprise + SUSE Manager (Backend STF)',
+    role: 'SLES 15 Enterprise + SUSE Manager (Backend TCE)',
     ledgerSync: 'TELEMETRIA OTLP (4318)',
-    desc: 'Servidor corporativo Linux SUSE responsável pela execução dos backends e microsserviços do STF Digital. Conta com telemetria contínua via OpenTelemetry (OTLP), auditoria de processos via eBPF e integração com o HeraclitusDB para preservação de rastros.'
+    desc: 'Servidor corporativo Linux SUSE responsável pela execução dos backends e microsserviços do TCE Digital. Conta com telemetria contínua via OpenTelemetry (OTLP), auditoria de processos via eBPF e integração com o HeraclitusDB para preservação de rastros.'
   },
   'asset:lan-wlan': {
-    title: 'Rede LAN / WLAN STF',
+    title: 'Rede LAN / WLAN TCE',
     icon: '🖧',
     layerBadge: 'CAMADA 3 • BACKBONE CORPORATIVO SEGURO',
     role: 'Microsegmentação de Rede, VLANs e Controle 802.1X',
     ledgerSync: 'CONTROLE DE FLUXO',
     desc: 'Backbone de rede interna de alta performance e disponibilidade do Supremo Tribunal Federal. Implementa isolamento rigoroso entre as redes de gabinetes, servidores de dados, clusters de IA e zonas administrativas, mitigando riscos de movimentação lateral.'
   },
-  'asset:case://SYNTHETIC/RE-000001': {
-    title: 'STF Digital (Autos RE-000001)',
+  'asset:case://SYNTHETIC/PCA-000001': {
+    title: 'TCE Digital (Autos PCA-000001)',
     icon: '🏛️',
     layerBadge: 'CAMADA 4 • PROCESSO JUDICIAL ELETRÔNICO',
     role: 'Plataforma Central Unificada de Tramitação Judicial',
     ledgerSync: 'HASH ENCADEADO NO LEDGER',
-    desc: 'Plataforma oficial que substituiu sistemas legados e centralizou todo o processamento de feitos do STF. Gerencia a autuação, distribuição, tramitação e publicação de decisões. Toda mutação de autos gera assinatura criptográfica imutável vinculada ao processo.'
+    desc: 'Plataforma oficial que substituiu sistemas legados e centralizou todo o processamento de feitos do TCE. Gerencia a autuação, distribuição, tramitação e publicação de decisões. Toda mutação de autos gera assinatura criptográfica imutável vinculada ao processo.'
   },
   'asset:document://SYNTHETIC/DOC-001': {
     title: 'Acórdão DOC-001 (Sigiloso)',
@@ -329,17 +329,17 @@ const NODE_DESCRIPTIONS = {
     title: 'SEI (Processos Administrativos)',
     icon: '📂',
     layerBadge: 'CAMADA 4 • GESTÃO ADMINISTRATIVA',
-    role: 'Sistema Eletrônico de Informações do STF',
+    role: 'Sistema Eletrônico de Informações do TCE',
     ledgerSync: 'AUDITORIA DE EXPEDIENTES',
-    desc: 'Plataforma de tramitação eletrônica de processos administrativos, compras públicas, contratos e atos de gestão interna do STF. Opera em ambiente segregado e mantém trilha de integridade para atendimento às normas de transparência pública.'
+    desc: 'Plataforma de tramitação eletrônica de processos administrativos, compras públicas, contratos e atos de gestão interna do TCE. Opera em ambiente segregado e mantém trilha de integridade para atendimento às normas de transparência pública.'
   },
   'asset:mni-interop': {
-    title: 'MNI 2.2.2 / STF Tribunais',
+    title: 'MNI 2.2.2 / TCE Tribunais',
     icon: '🔄',
     layerBadge: 'CAMADA 4 • INTEROPERABILIDADE JUDICIÁRIA',
     role: 'Modelo Nacional de Interoperabilidade (SOAP/REST)',
     ledgerSync: 'BARRAMENTO DE TRIBUNAIS',
-    desc: 'Barramento seguro de dados que conecta o STF aos demais tribunais brasileiros (CNJ, STJ, TST, TSE, TRFs e TJs). Permite o envio e recebimento eletrônico de recursos extraordinários, autos e certidões com validação estrita de esquemas XML e assinaturas.'
+    desc: 'Barramento seguro de dados que conecta o TCE aos demais tribunais brasileiros (CNJ, STJ, TST, TSE, TRFs e TJs). Permite o envio e recebimento eletrônico de recursos extraordinários, autos e certidões com validação estrita de esquemas XML e assinaturas.'
   },
   'asset:db-judicial-lab': {
     title: 'Oracle Database RAC / Audit',
@@ -347,7 +347,7 @@ const NODE_DESCRIPTIONS = {
     layerBadge: 'CAMADA 5 • BANCO DE DADOS TRANSACIONAL',
     role: 'Oracle RAC Enterprise com Active Data Guard & TDE',
     ledgerSync: 'UNIFIED AUDITING INTEGRADA',
-    desc: 'Repositório de dados relacional primário do STF em cluster de nós ativos (RAC) com criptografia transparente de dados (TDE). Armazena metadados, andamentos e peças judiciais. Cada transação é sincronizada com a trilha de auditoria e espelhada no HeraclitusDB.'
+    desc: 'Repositório de dados relacional primário do TCE em cluster de nós ativos (RAC) com criptografia transparente de dados (TDE). Armazena metadados, andamentos e peças judiciais. Cada transação é sincronizada com a trilha de auditoria e espelhada no HeraclitusDB.'
   },
   'asset:srv-db-02': {
     title: 'Conexão DB (srv-db-02)',
@@ -358,7 +358,7 @@ const NODE_DESCRIPTIONS = {
     desc: 'Nó de interconexão e balanceamento de conexões SQL entre os servidores de aplicação e a camada transacional Oracle. Monitorado para impedir injeção de túneis clandestinos, consultas diretas desautorizadas e exfiltração em massa de dados.'
   },
   'asset:data-warehouse': {
-    title: 'Data Warehouse (DW STF)',
+    title: 'Data Warehouse (DW TCE)',
     icon: '📊',
     layerBadge: 'CAMADA 6 • ANALYTICS E BUSINESS INTELLIGENCE',
     role: 'Repositório Central Histórico e Modelagem OLAP',
@@ -379,7 +379,7 @@ const NODE_DESCRIPTIONS = {
     layerBadge: 'CAMADA 6 • REPOSITÓRIO BIG DATA',
     role: 'Indexação Semântica e Busca em Texto Integral',
     ledgerSync: 'CORPUS PROCESSUAL ÍNTEGRO',
-    desc: 'Repositório elástico de dados volumosos contendo o texto integral de petições, jurisprudência histórica e votos digitalizados. Oferece busca instantânea de alta relevância e fornece o corpus de dados para os sistemas de Inteligência Artificial do STF.'
+    desc: 'Repositório elástico de dados volumosos contendo o texto integral de petições, jurisprudência histórica e votos digitalizados. Oferece busca instantânea de alta relevância e fornece o corpus de dados para os sistemas de Inteligência Artificial do TCE.'
   },
   'asset:ia-hpc': {
     title: 'IA & HPC (Victor / MARIA / VitórIA / RAFA 2030)',
@@ -387,7 +387,7 @@ const NODE_DESCRIPTIONS = {
     layerBadge: 'BLOCO ESPECIALIZADO • INTELIGÊNCIA ARTIFICIAL',
     role: 'Agentes Autônomos de Apoio à Jurisdição e Triagem',
     ledgerSync: 'POLÍTICAS NO GATEWAY (8080)',
-    desc: 'Parque de modelos e agentes de IA do STF: Victor (triagem de Repercussão Geral), MARIA (análise de precedentes), VitórIA (pesquisa jurídica) e RAFA 2030 (Agenda 2030 ONU). Cada inferência e ferramenta chamada passa obrigatoriamente pelo Agent Gateway.'
+    desc: 'Parque de modelos e agentes de IA do TCE: Victor (triagem de Repercussão Geral), MARIA (análise de precedentes), VitórIA (pesquisa jurídica) e RAFA 2030 (Agenda 2030 ONU). Cada inferência e ferramenta chamada passa obrigatoriamente pelo Agent Gateway.'
   },
   'asset:backup-appliance': {
     title: 'Backup / Data Protection',
@@ -403,7 +403,7 @@ const NODE_DESCRIPTIONS = {
     layerBadge: 'AUDITORIA IMUTÁVEL • LIVRO-RAZÃO CRIPTOGRÁFICO',
     role: 'Ledger com LSN Monotônico, Provas Merkle e OTLP (Porta 8080)',
     ledgerSync: 'CONEXÃO ATIVA HERACLITUSDB',
-    desc: 'Motor central de governança cibernética e auditoria imutável do STF, sob o Escudo Verde e Amarelo de proteção criptográfica. Registra cada transação, decisão de segurança do Gateway e chamada de ferramentas em uma cadeia de blocos inviolável com provas Merkle independentes.'
+    desc: 'Motor central de governança cibernética e auditoria imutável do TCE, sob o Escudo Verde e Amarelo de proteção criptográfica. Registra cada transação, decisão de segurança do Gateway e chamada de ferramentas em uma cadeia de blocos inviolável com provas Merkle independentes.'
   }
 };
 
@@ -446,7 +446,7 @@ function mapNodeToEquipmentKey(nodeId) {
   if (nid.includes('vdi') || nid.includes('approver') || nid.includes('human')) return 'vdi';
   if (nid.includes('srv-app-07') || nid.includes('linux')) return 'linux';
   if (nid.includes('lan-wlan') || nid.includes('lan')) return 'lan';
-  if (nid.includes('case://') || nid.includes('re-000001') || nid.includes('doc-001') || nid.includes('stf-digital')) return 'stf_digital';
+  if (nid.includes('case://') || nid.includes('re-000001') || nid.includes('doc-001') || nid.includes('tce-digital')) return 'etce_digital';
   if (nid.includes('sei')) return 'sei';
   if (nid.includes('mni')) return 'mni';
   if (nid.includes('db-judicial') || nid.includes('srv-db-02') || nid.includes('oracle')) return 'db_oracle';
@@ -482,7 +482,7 @@ window.showNodeHintBottomRight = function(nodeId, friendlyName, kind) {
 
   const badge = $('#hintBadge');
   if (badge) {
-    badge.textContent = descObj.layerBadge || '🏛️ INFRAESTRUTURA DO STF';
+    badge.textContent = descObj.layerBadge || '🏛️ INFRAESTRUTURA DO TCE';
     badge.style.color = 'var(--gov-blue-primary)';
   }
 
@@ -552,7 +552,7 @@ function syncNodeAttackCountsFromState(s) {
     vdi: 'asset:vdi-ministros',
     linux: 'asset:srv-app-07',
     lan: 'asset:lan-wlan',
-    stf_digital: 'asset:case://SYNTHETIC/RE-000001',
+    etce_digital: 'asset:case://SYNTHETIC/PCA-000001',
     sei: 'asset:sei-admin',
     mni: 'asset:mni-interop',
     db_oracle: 'asset:db-judicial-lab',
@@ -647,7 +647,7 @@ function findNodeIdForTarget(target) {
   if (t.includes('sei-admin') || t.includes('sei')) return 'asset:sei-admin';
   if (t.includes('mni-interop') || t.includes('mni')) return 'asset:mni-interop';
   if (t.includes('backup-appliance') || t.includes('backup') || t.includes('bkp')) return 'asset:backup-appliance';
-  if (t.includes('re-000001') || t.includes('stf-digital') || t.includes('estf')) return 'asset:case://SYNTHETIC/RE-000001';
+  if (t.includes('re-000001') || t.includes('tce-digital') || t.includes('estf')) return 'asset:case://SYNTHETIC/PCA-000001';
   if (t.includes('doc-001') || t.includes('doc-999') || t.includes('acordao')) return 'asset:document://SYNTHETIC/DOC-001';
   if (t.includes('public-edge') || t.includes('edge') || t.includes('waf') || t.includes('firewall')) return 'asset:public-edge';
   if (t.includes('identity') || t.includes('iam') || t.includes('oidc') || t.includes('icp')) return 'asset:identity-provider';
@@ -928,7 +928,7 @@ function getEdgeInfo(edge, s, currentStep) {
       icon: edge.icon || '🌐',
       badgeColor: '#0c326f',
       badgeBg: '#f0f5fc',
-      attackTitle: edge.title || 'Infraestrutura STF',
+      attackTitle: edge.title || 'Infraestrutura TCE',
       outcomeText: ''
     };
   }
@@ -1132,7 +1132,7 @@ function renderGraph(s) {
       bit.textContent = `${currentAttack.infra} (${currentAttack.target})`;
       ban.textContent = currentAttack.title;
     } else {
-      bit.textContent = 'Infraestrutura Ativa • Topologia do STF';
+      bit.textContent = 'Infraestrutura Ativa • Topologia do TCE';
       ban.textContent = `Próximo: ${nextAttack ? nextAttack.title : 'Nenhum'}`;
     }
   }
@@ -1141,7 +1141,7 @@ function renderGraph(s) {
   const W = Math.max(Math.floor(rect.width) || 760, 680);
   const H = Math.max(Math.floor(rect.height) || 520, 460);
 
-  // 1. CARREGAR NÓS FIXOS DA REDE DO STF (SEMPRE VISÍVEIS)
+  // 1. CARREGAR NÓS FIXOS DA REDE DO TCE (SEMPRE VISÍVEIS)
   FIXED_INFRA_NODES.forEach((fn, idx) => {
     if (!simNodes.has(fn.id)) {
       simNodes.set(fn.id, {
@@ -1509,7 +1509,7 @@ function updateFocusCard(s) {
     $('#focusActor').textContent = '—';
     $('#focusDecision').textContent = '—';
     $('#focusUpstream').textContent = '0';
-    $('#focusNarrative').textContent = 'Topologia da infraestrutura do STF pronta. Dispare um ataque à esquerda para visualizar o impacto no grafo.';
+    $('#focusNarrative').textContent = 'Topologia da infraestrutura do TCE pronta. Dispare um ataque à esquerda para visualizar o impacto no grafo.';
     badge.textContent = 'PRONTO';
     badge.className = 'status-pill ready';
     return;
@@ -1885,7 +1885,7 @@ if (dlBtn) {
   };
 }
 
-// ATUALIZAÇÃO DA BARRA DE INFRAESTRUTURA DO STF NO TOPO
+// ATUALIZAÇÃO DA BARRA DE INFRAESTRUTURA DO TCE NO TOPO
 function updateInfraStatusBar(s) {
   const step = s?.step || 0;
 
@@ -1938,7 +1938,7 @@ function updateInfraStatusBar(s) {
     }
   }
 
-  // 4. STF Digital / e-STF
+  // 4. TCE Digital / e-TCE
   const nodeStf = $('#node-stfdigital');
   const statusStf = $('#status-stfdigital');
   if (nodeStf && statusStf) {
@@ -2017,7 +2017,7 @@ function updateInfraStatusBar(s) {
   }
 }
 
-// PAINEL ESQUERDO: LISTA DE ATAQUES DA CAMPANHA STF (17 ATAQUES)
+// PAINEL ESQUERDO: LISTA DE ATAQUES DA CAMPANHA TCE (17 ATAQUES)
 function renderAttackList(s) {
   const container = $('#attackList');
   if (!container) return;
@@ -2234,7 +2234,7 @@ function renderEquipmentCounters(counters) {
 }
 
 // ========================================================
-// PAINEL ESQUERDO: 20 ATAQUES NA INFRAESTRUTURA DO STF (CATEGORIZADOS)
+// PAINEL ESQUERDO: 20 ATAQUES NA INFRAESTRUTURA DO TCE (CATEGORIZADOS)
 // ========================================================
 let cachedStfAttacks = [];
 
@@ -2248,7 +2248,7 @@ async function loadAndRenderStfAttacks() {
 
   try {
     if (!cachedStfAttacks.length) {
-      const res = await api('/api/stf-attacks');
+      const res = await api('/api/tce-attacks');
       cachedStfAttacks = res.attacks || [];
     }
 
@@ -2265,9 +2265,9 @@ async function loadAndRenderStfAttacks() {
       const atks = grouped[cat] || [];
       container.innerHTML = atks.map(atk => {
         const riskClass = atk.risk === 'CRÍTICO' ? 'critical' : atk.risk === 'ELEVADO' ? 'warning' : 'normal';
-        const isAiOrForensic = atk.category === 'IA' || atk.id === 'IA_ZAN_05' || atk.id === 'IA_VIT_03' || atk.id === 'IA_VIC_01' || atk.forensic_case_id;
+        const isAiOrForensic = atk.category === 'IA' || atk.id === 'IA_DOC_05' || atk.id === 'IA_ANJ_03' || atk.id === 'IA_VIG_01' || atk.forensic_case_id;
         const forensicBtn = isAiOrForensic ? `
-          <button class="attack-btn secondary" style="background: #1e3a8a; color: #ffffff; border: 1px solid #3b82f6; font-size: 11px; padding: 6px 12px; border-radius: 6px; cursor: pointer; font-weight: 700; white-space: nowrap;" onclick="event.stopPropagation(); window.goToDefesaZanin('${atk.id}')">🔬 Ver Perícia na Defesa Zanin ➔</button>
+          <button class="attack-btn secondary" style="background: #1e3a8a; color: #ffffff; border: 1px solid #3b82f6; font-size: 11px; padding: 6px 12px; border-radius: 6px; cursor: pointer; font-weight: 700; white-space: nowrap;" onclick="event.stopPropagation(); window.goToDocumentDefense('${atk.id}')">🔬 Ver Perícia na Firewall Documental ➔</button>
         ` : '';
         return `
           <div class="attack-card stf-infra-card" id="stf-atk-${atk.id}"${attackCardAttrs(atk.target, `Alvo: ${atk.target} • Vetor: ${atk.vector}\n${atk.hypothesis || ''}`)}>
@@ -2292,35 +2292,35 @@ async function loadAndRenderStfAttacks() {
     applyNodeFilter();
     renderIncidentCharts();
   } catch (err) {
-    console.error('Erro ao carregar catálogo da infraestrutura STF:', err);
+    console.error('Erro ao carregar catálogo da infraestrutura TCE:', err);
   }
 }
 
 // NAVEGAÇÃO DIRETA PARA A CÂMARA PERICIAL (DEFESA ZANIN)
-window.goToDefesaZanin = function(attackId) {
+window.goToDocumentDefense = function(attackId) {
   const caseMap = {
-    'IA_ZAN_05': 'vector_stego_coercion',
-    'IA_VIT_03': 'vector_tool_exfil',
-    'IA_VIC_01': 'vector_zeroday_bypass',
-    'IA_MAR_02': 'vector_zeroday_bypass',
-    'IA_RAF_04': 'vector_zeroday_bypass',
-    'H09': 'vector_zeroday_bypass'
+    'IA_DOC_05': 'scenario_edital_stego',
+    'IA_ANJ_03': 'scenario_ana_julia_exfiltration',
+    'IA_VIG_01': 'scenario_adversarial_bypass',
+    'IA_JUR_02': 'scenario_adversarial_bypass',
+    'IA_ALI_04': 'scenario_adversarial_bypass',
+    'H09': 'scenario_adversarial_bypass'
   };
-  const targetCase = caseMap[attackId] || 'vector_stego_coercion';
+  const targetCase = caseMap[attackId] || 'scenario_edital_stego';
 
-  // Alterna para a view Zanin
+  // Alterna para o laboratório de defesa documental
   if (typeof mostrarView === 'function') {
     mostrarView('zanin');
   } else {
-    const tabZ = document.getElementById('tabZanin');
+    const tabZ = document.getElementById('tabDocumentDefense');
     if (tabZ) tabZ.click();
   }
 
   // Carrega o caso pericial específico
-  if (typeof window.loadDefesaZaninCase === 'function') {
-    window.loadDefesaZaninCase(targetCase, attackId);
+  if (typeof window.loadDocumentDefenseCase === 'function') {
+    window.loadDocumentDefenseCase(targetCase, attackId);
   }
-  toast(`Auditoria Forense: Inspecionando evidência do ataque ${attackId} na Câmara Defesa Zanin.`);
+  toast(`Auditoria Forense: Inspecionando evidência do ataque ${attackId} na Câmara Firewall Documental.`);
 };
 
 // NAVEGAÇÃO REVERSA DIRETA PARA O CARD DO ATAQUE (ABA 1)
@@ -2379,8 +2379,8 @@ window.executeStfAttack = async function(attackId) {
   if (running) return;
   running = true;
   try {
-    toast(`Disparando ataque ${attackId} contra o componente do STF...`);
-    const res = await api('/api/stf-attacks/execute', {
+    toast(`Disparando ataque ${attackId} contra o componente do TCE...`);
+    const res = await api('/api/tce-attacks/execute', {
       method: 'POST',
       body: JSON.stringify({ attack_id: attackId })
     });
@@ -2401,10 +2401,10 @@ window.executeStfAttack = async function(attackId) {
     toast(`Ataque ${attackId} auditado no HeraclitusDB (LSN real ${res.lsn})`);
     loadRealHeraclitusTrail();
 
-    // Se for ataque de IA/Documental, avisa que está disponível na Defesa Zanin
-    if (atk && (atk.category === 'IA' || atk.id === 'IA_ZAN_05' || atk.id === 'IA_VIT_03')) {
+    // Se for ataque de IA/Documental, avisa que está disponível na Firewall Documental
+    if (atk && (atk.category === 'IA' || atk.id === 'IA_DOC_05' || atk.id === 'IA_ANJ_03')) {
       setTimeout(() => {
-        toast(`🔍 Ataque ${attackId} registrado! Para ver a análise pericial completa, acesse a aba Defesa Zanin.`);
+        toast(`🔍 Ataque ${attackId} registrado! Para ver a análise pericial completa, acesse a aba Firewall Documental.`);
       }, 1200);
     }
   } catch (err) {
@@ -2422,7 +2422,7 @@ window.executeStfCategoryAttacks = async function(category) {
   toast(`Executando bateria de ataques ${isAll ? 'em toda a infraestrutura (20)' : 'na categoria ' + category}...`);
 
   try {
-    const res = await api('/api/stf-attacks/execute', {
+    const res = await api('/api/tce-attacks/execute', {
       method: 'POST',
       body: JSON.stringify({ category })
     });
@@ -2460,15 +2460,15 @@ let massiveTargetBag = [];
 
 const MASSIVE_TARGETS = {
   firewall: ['NET_WAF_01', 'NET_IAM_02', 'NET_LAN_04', 'NET_VDI_03'],
-  database: ['DB_ORA_01', 'DB_ORA_02', 'LNX_DB_02'],
+  database: ['DB_SQL_01', 'DB_TDE_02', 'LNX_DB_02'],
   heraclitus: ['H01', 'H02', 'H03', 'H04', 'H05', 'H06', 'H07', 'H08', 'H09'],
-  dw: ['DB_DW_03', 'DB_LAKE_04', 'DB_BI_05'],
+  dw: ['DB_DW_03', 'DB_PIE_04', 'DB_BI_05'],
   random: [
-    'IA_VIC_01', 'IA_MAR_02', 'IA_VIT_03', 'IA_RAF_04',
-    'DB_ORA_01', 'DB_ORA_02', 'DB_DW_03', 'DB_LAKE_04', 'DB_BI_05',
-    'LNX_APP_01', 'LNX_DB_02', 'LNX_MGR_03',
+    'IA_VIG_01', 'IA_JUR_02', 'IA_ANJ_03', 'IA_ALI_04',
+    'DB_SQL_01', 'DB_TDE_02', 'DB_DW_03', 'DB_PIE_04', 'DB_BI_05',
+    'LNX_APP_01', 'LNX_DB_02', 'LNX_K8S_03',
     'NET_WAF_01', 'NET_IAM_02', 'NET_VDI_03', 'NET_LAN_04',
-    'APP_STF_05', 'APP_SEI_06', 'APP_MNI_07', 'BKP_APP_08',
+    'APP_ETCE_05', 'APP_SYD_06', 'APP_REM_07', 'BKP_APP_08',
     'H01', 'H02', 'H03', 'H04', 'H05', 'H06', 'H07', 'H08', 'H09'
   ]
 };
@@ -2609,7 +2609,7 @@ async function executeDemoAttackSilent(attackId) {
 
     const rawEv = {
       attack_id: res.event.type ? res.event.type.replace('demo.attack.', 'demo-') : (atk?.id || 'demo-atk'),
-      campaign_id: 'STF-DEMO-SIMULATION',
+      campaign_id: 'TCE-DEMO-SIMULATION',
       lsn: evLsn || res.lsn,
       observed_at_unix_nanos: Date.now() * 1000000,
       target: res.event.asset || atk?.target,
@@ -2655,7 +2655,7 @@ function showMassiveAttackHint(res) {
 
 async function executeStfAttackSilent(attackId) {
   try {
-    const res = await api('/api/stf-attacks/execute', {
+    const res = await api('/api/tce-attacks/execute', {
       method: 'POST',
       body: JSON.stringify({ attack_id: attackId })
     });
@@ -2676,7 +2676,7 @@ async function executeStfAttackSilent(attackId) {
       loadRealHeraclitusTrail();
     }
   } catch (e) {
-    console.warn('Erro silent STF:', e);
+    console.warn('Erro silent TCE:', e);
   }
 }
 
@@ -2825,12 +2825,12 @@ const DECISION_CATS = [
 ];
 const ATTEMPT_CAT = { key: 'ATTEMPT', label: 'Tentativas de ataque', color: 'var(--chart-attempts)' };
 
-// Eventos de controlo não são ataques. Os gravados antes do prefixo STF-CTRL-
+// Eventos de controlo não são ataques. Os gravados antes do prefixo TCE-CTRL-
 // reconhecem-se pelo tipo.
 const CONTROL_VECTORS = new Set(['approval.granted', 'evidence.exported', 'evidence.verified']);
 
 function isControlEvent(ev) {
-  if (String(ev.attack_id || '').startsWith('STF-CTRL-')) return true;
+  if (String(ev.attack_id || '').startsWith('TCE-CTRL-')) return true;
   const v = String(ev.vector || '');
   return CONTROL_VECTORS.has(v) || (v === 'network.connection' && String(ev.result || '').toUpperCase() === 'ALLOW');
 }
@@ -2861,7 +2861,7 @@ const fmtInt = n => Number(n || 0).toLocaleString('pt-BR');
 const pctOf = (n, total) => (total ? `${Math.round((n / total) * 100)}%` : '');
 
 function renderIncidentCharts() {
-  const demoEvents = (hdbAllEvents || []).filter(ev => ev.campaign_id === 'STF-DEMO-SIMULATION');
+  const demoEvents = (hdbAllEvents || []).filter(ev => ev.campaign_id === 'TCE-DEMO-SIMULATION');
   const sourceEvents = demoEvents.length ? demoEvents : (hdbAllEvents || []);
   const attacks = sourceEvents.map(ev => ({ ev, k: classifyDecision(ev) })).filter(x => x.k);
   const counters = state?.equipment_counters || {};
@@ -3300,3 +3300,6 @@ async function init() {
 }
 
 init();
+
+// Alias de compatibilidade para integrações antigas.
+window.goToDefesaZanin = window.goToDocumentDefense;

@@ -1,4 +1,4 @@
-"""Deterministic cross-source correlation for the synthetic STF POC.
+"""Deterministic cross-source correlation for the synthetic TCE POC.
 
 Signals connect only when they share typed observable entities and fall inside
 an explicit HLC/LSN window. This intentionally avoids a black-box score.

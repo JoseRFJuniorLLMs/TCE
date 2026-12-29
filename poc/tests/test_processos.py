@@ -31,7 +31,7 @@ class NumeroUnicoTests(unittest.TestCase):
         for proc in CATALOGO:
             numero=numero_unico(proc["sequencial"],proc["ano"])
             self.assertTrue(numero_unico_valido(numero),numero)
-            self.assertTrue(numero.endswith(".1.00.0000"))
+            self.assertTrue(numero.endswith(".9.01.0000"))
     def test_dv_adulterado_e_rejeitado(self):
         numero=numero_unico(1,2026); dv=int(numero[8:10])
         self.assertFalse(numero_unico_valido(f"{numero[:8]}{(dv+1)%100:02d}{numero[10:]}"))
@@ -56,27 +56,27 @@ class LedgerTests(unittest.TestCase):
         self.ledger.protocolar()
         lista=self.ledger.listar()
         self.assertEqual(len(lista["processos"]),len(CATALOGO))
-        re1=next(p for p in lista["processos"] if p["id"]=="RE-000001")
+        re1=next(p for p in lista["processos"] if p["id"]=="PCA-000001")
         self.assertEqual(re1["eventos"],CATALOGO[0]["inicial"])
         self.assertEqual(re1["situacao"],"EM_TRAMITACAO")
-        self.assertEqual(re1["capa"]["numero"],"RE 000001")
+        self.assertEqual(re1["capa"]["numero"],"PCA 000001")
     def test_tramitar_encadeia_no_evento_anterior(self):
         self.ledger.protocolar()
-        antes=self.ledger.detalhe("HC-000003")["eventos"]
-        res=self.ledger.tramitar("HC-000003",agora=datetime(2026,9,24,10,0,tzinfo=BRT))
+        antes=self.ledger.detalhe("ATP-000003")["eventos"]
+        res=self.ledger.tramitar("ATP-000003",agora=datetime(2026,9,24,10,0,tzinfo=BRT))
         self.assertEqual(res["seq"],len(antes)+1)
-        depois=self.ledger.detalhe("HC-000003")
+        depois=self.ledger.detalhe("ATP-000003")
         self.assertEqual(depois["eventos"][-1]["parents"],[antes[-1]["id"]])
         self.assertTrue(depois["integridade"]["integra"])
         self.assertEqual(depois["eventos"][-1]["conteudo"]["dataHora"],"2026-09-24T10:00:00-03:00")
     def test_tramitar_ate_ao_fim_leva_a_baixa(self):
         self.ledger.protocolar()
-        proc=next(p for p in CATALOGO if p["id"]=="ARE-000006")
-        for _ in range(len(_passos(proc))-proc["inicial"]): self.ledger.tramitar("ARE-000006")
-        self.assertEqual(self.ledger.detalhe("ARE-000006")["processo"]["situacao"],"BAIXADO")
-        with self.assertRaises(LookupError): self.ledger.tramitar("ARE-000006")
+        proc=next(p for p in CATALOGO if p["id"]=="REC-000006")
+        for _ in range(len(_passos(proc))-proc["inicial"]): self.ledger.tramitar("REC-000006")
+        self.assertEqual(self.ledger.detalhe("REC-000006")["processo"]["situacao"],"BAIXADO")
+        with self.assertRaises(LookupError): self.ledger.tramitar("REC-000006")
     def test_tramitar_sem_protocolo_ou_processo_desconhecido(self):
-        with self.assertRaises(LookupError): self.ledger.tramitar("RE-000001")
+        with self.assertRaises(LookupError): self.ledger.tramitar("PCA-000001")
         with self.assertRaises(KeyError): self.ledger.tramitar("RE-999999")
         with self.assertRaises(LookupError): self.ledger.tramitar()
     def test_tramitar_continuo_sem_erro(self):
@@ -88,9 +88,9 @@ class LedgerTests(unittest.TestCase):
             self.assertIn("seq", res)
     def test_as_of_reconstroi_o_processo_incluindo_o_lsn_pedido(self):
         self.ledger.protocolar()
-        eventos=self.ledger.detalhe("ADI-000002")["eventos"]
+        eventos=self.ledger.detalhe("TCE-000002")["eventos"]
         corte=eventos[3]["lsn"]
-        passado=self.ledger.detalhe("ADI-000002",as_of=corte)
+        passado=self.ledger.detalhe("TCE-000002",as_of=corte)
         self.assertEqual([e["lsn"] for e in passado["eventos"]],[e["lsn"] for e in eventos[:4]])
         self.assertEqual(passado["lsns"],[e["lsn"] for e in eventos])
         self.assertTrue(passado["integridade"]["integra"])
@@ -98,26 +98,26 @@ class LedgerTests(unittest.TestCase):
         with self.assertRaises(ValueError): self.ledger._eventos('RE-000001" OR n.x = "y')
     def test_acrescentar_avulso_com_aprovacao_humana(self):
         self.ledger.protocolar()
-        antes = self.ledger.detalhe("RE-000001")["eventos"]
-        aprovacao = {"approval_id": "APRV-9999", "aprovador": "operador-stf"}
-        res = self.ledger.acrescentar_avulso("RE-000001", 11383, "Certidão de retificação expedida", aprovacao)
+        antes = self.ledger.detalhe("PCA-000001")["eventos"]
+        aprovacao = {"approval_id": "APRV-9999", "aprovador": "operador-tce"}
+        res = self.ledger.acrescentar_avulso("PCA-000001", 11383, "Certidão de retificação expedida", aprovacao)
         self.assertEqual(res["seq"], len(antes) + 1)
         self.assertEqual(res["conteudo"]["origem"], "avulso")
         self.assertEqual(res["conteudo"]["movimento"]["codigo"], 11383)
-        self.assertEqual(res["conteudo"]["movimento"]["nome"], "Praticado ato ordinatório")
-        depois = self.ledger.detalhe("RE-000001")
+        self.assertEqual(res["conteudo"]["movimento"]["nome"], "Ato ordinatório registrado")
+        depois = self.ledger.detalhe("PCA-000001")
         self.assertEqual(depois["eventos"][-1]["parents"], [antes[-1]["id"]])
         self.assertTrue(depois["integridade"]["integra"])
         self.assertEqual(depois["eventos"][-1]["origem"], "avulso")
         # Idempotência por approval_id
-        res2 = self.ledger.acrescentar_avulso("RE-000001", 11383, "Certidão de retificação expedida", aprovacao)
+        res2 = self.ledger.acrescentar_avulso("PCA-000001", 11383, "Certidão de retificação expedida", aprovacao)
         self.assertTrue(res2["deduplicated"])
         self.assertEqual(res2["lsn"], res["lsn"])
 
 class CadeiaTests(unittest.TestCase):
     def _cadeia(self):
         ledger=ProcessLedger(FakeCore()); ledger.protocolar()
-        return ledger.detalhe("RE-000001")["eventos"]
+        return ledger.detalhe("PCA-000001")["eventos"]
     def test_cadeia_integra(self):
         self.assertTrue(verificar_cadeia(self._cadeia())["integra"])
     def test_elo_cortado_e_detectado(self):
@@ -144,7 +144,7 @@ class CoreCodecTests(unittest.TestCase):
 
 class TokenTests(unittest.TestCase):
     def setUp(self):
-        self.saved={k:os.environ.pop(k,None) for k in ("STF_HERACLITUS_CORE_TOKEN","STF_HERACLITUS_CORE_TOKEN_FILE","HERACLITUS_TOKEN","HERACLITUS_TOKEN_FILE")}
+        self.saved={k:os.environ.pop(k,None) for k in ("TCE_HERACLITUS_CORE_TOKEN","TCE_HERACLITUS_CORE_TOKEN_FILE","STF_HERACLITUS_CORE_TOKEN","STF_HERACLITUS_CORE_TOKEN_FILE","HERACLITUS_TOKEN","HERACLITUS_TOKEN_FILE")}
     def tearDown(self):
         for k,v in self.saved.items():
             os.environ.pop(k,None)
@@ -152,17 +152,17 @@ class TokenTests(unittest.TestCase):
     def test_credencial_de_outra_instancia_nao_e_usada(self):
         os.environ["HERACLITUS_TOKEN"]="token-da-memoria"
         self.assertIsNone(resolve_token())
-    def test_token_do_stf_por_variavel_e_por_ficheiro(self):
-        os.environ["STF_HERACLITUS_CORE_TOKEN"]=" abc "
+    def test_token_tce_por_variavel_e_por_ficheiro(self):
+        os.environ["TCE_HERACLITUS_CORE_TOKEN"]=" abc "
         self.assertEqual(resolve_token(),"abc")
-        del os.environ["STF_HERACLITUS_CORE_TOKEN"]
+        del os.environ["TCE_HERACLITUS_CORE_TOKEN"]
         with tempfile.NamedTemporaryFile("w",suffix=".token",delete=False) as fh: fh.write("xyz\n")
         try:
-            os.environ["STF_HERACLITUS_CORE_TOKEN_FILE"]=fh.name
+            os.environ["TCE_HERACLITUS_CORE_TOKEN_FILE"]=fh.name
             self.assertEqual(resolve_token(),"xyz")
         finally: os.unlink(fh.name)
     def test_ficheiro_ilegivel_vira_estado_e_nao_derruba_o_painel(self):
-        os.environ["STF_HERACLITUS_CORE_TOKEN_FILE"]=str(HERE/"nao-existe.token")
+        os.environ["TCE_HERACLITUS_CORE_TOKEN_FILE"]=str(HERE/"nao-existe.token")
         core=HeraclitusCore("127.0.0.1:17474")
         with self.assertRaises(CoreUnavailable): core.query("MATCH (n) RETURN n")
 

@@ -39,7 +39,7 @@ const procData = iso => (iso ? procDataFmt.format(new Date(iso)) : '—');
 const procDataHora = iso => (iso ? procDataHoraFmt.format(new Date(iso)) : '—');
 const procHora = ms => (ms ? procDataHoraFmt.format(new Date(ms)) : '—');
 
-const ALL_VIEWS = ['defesa', 'processos', 'zanin', 'incidente', 'auditoria', 'resiliencia', 'interoperabilidade'];
+const ALL_VIEWS = ['defesa', 'processos', 'zanin', 'catalogo', 'incidente', 'auditoria', 'resiliencia', 'interoperabilidade'];
 
 function procViewAtiva() {
   return !$('#viewProcessos').hidden;
@@ -77,6 +77,8 @@ function mostrarView(view, atualizarHash = true) {
     carregarProcessos();
   } else if (view === 'zanin' && typeof refreshDefesaZanin === 'function') {
     refreshDefesaZanin();
+  } else if (view === 'catalogo' && typeof refreshCatalogoTCE === 'function') {
+    refreshCatalogoTCE();
   } else if (view === 'incidente' && typeof refreshIncidente360 === 'function') {
     refreshIncidente360();
   } else if (view === 'auditoria' && typeof refreshAuditoria === 'function') {
@@ -151,7 +153,7 @@ async function carregarProcessos() {
   }
 }
 
-// Como o STF Push: cada andamento novo gera um aviso, e o processo fica
+// Como o TCE Push: cada andamento novo gera um aviso, e o processo fica
 // marcado até ser aberto.
 function detectarNovidades(processos) {
   const avisos = [];
@@ -304,7 +306,7 @@ function renderProcessHeatmap(eventos) {
   return `
     <div class="proc-heatmap-box">
       <div class="proc-heatmap-head">
-        <span>📊 Atividade processual no tempo (estilo GitHub · azul STF)</span>
+        <span>📊 Atividade processual no tempo (estilo GitHub · azul TCE)</span>
         <small>${eventos.length} evento(s) imutáveis gravados no HeraclitusDB</small>
       </div>
       <div style="width: 100%; overflow-x: auto;">
@@ -471,7 +473,7 @@ function renderDetalhe() {
             </div>
             <div style="display: flex; gap: 6px;">
               <button class="btn tiny primary" onclick="event.stopPropagation(); goToAttack('${atk.attack_id}')">🎯 Ver Ataque</button>
-              ${atk.attack_id === 'IA_ZAN_05' ? `<button class="btn tiny ghost" onclick="event.stopPropagation(); goToDefesaZanin('IA_ZAN_05')">🏛️ Ver Perícia</button>` : ''}
+              ${atk.attack_id === 'IA_DOC_05' ? `<button class="btn tiny ghost" onclick="event.stopPropagation(); goToDefesaZanin('IA_DOC_05')">🏛️ Ver Perícia</button>` : ''}
             </div>
           </div>
         `).join('')}
@@ -684,7 +686,7 @@ function tabela(cabecalhos, linhas, linhaHtml, vazio) {
 async function procPost(path, body) {
   const r = await fetch(path.replace(/^\//, ''), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-STF-POC': '1' },
+    headers: { 'Content-Type': 'application/json', 'X-TCE-POC': '1' },
     body: JSON.stringify(body || {})
   });
   const dados = await r.json().catch(() => ({}));

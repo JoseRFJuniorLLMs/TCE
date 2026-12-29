@@ -15,6 +15,15 @@ py server.py
 
 Abra `http://127.0.0.1:8787`.
 
+O dashboard inclui uma aba **Catálogo TCE-CE** (69 soluções da SPEC-0029) e o **Firewall Documental** (SPEC-0028). Os dados são de referência/simulação; nenhuma integração real com sistemas institucionais é configurada por padrão.
+
+### Endpoints de referência
+
+- `GET /api/catalog/systems` — catálogo completo, com filtros `criticality`, `priority`, `platform`, `recalibrated` e `q`.
+- `GET /api/document-defense/scenarios` — cenários sintéticos do firewall documental.
+- `POST /api/document-defense/run-pipeline` — executa um cenário documental sintético.
+- `POST /api/document-defense/verify-bundle` — verifica localmente o pacote forense.
+
 ## Testes
 
 ```bash

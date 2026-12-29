@@ -1,8 +1,8 @@
 #!python
-"""STF POC - synthetic two-phase cyber campaign dashboard.
+"""TCE POC - synthetic two-phase cyber campaign dashboard (HeraclitusDB).
 
 No external dependencies. No network calls. No offensive payloads.
-The server intentionally binds to loopback by default.
+The server intentionally binds only to loopback addresses.
 """
 from __future__ import annotations
 
@@ -41,52 +41,57 @@ from synthetic_upstream import SyntheticUpstream
 from heraclitus_adapter import HeraclitusAdapter
 from heraclitus_core import CoreUnavailable, HeraclitusCore
 from processos import ProcessLedger
-from zanin_defense import (
+from document_defense import (
     PUBLIC_INCIDENT_FACTS,
     SYNTHETIC_SCENARIOS,
     DefensePipelineSimulator,
     EvidenceBundleManager,
     TechnicalReportGenerator
 )
+from tce_catalog import filter_systems as filter_tce_systems
 
 ROOT = Path(__file__).resolve().parent
 DASHBOARD = ROOT / "dashboard"
 OUT = ROOT / "out"
 OUT.mkdir(exist_ok=True)
 
-CAMPAIGN_ID = "STF-POC-CAMPAIGN-001"
-INCIDENT_ID = "STF-POC-INCIDENT-001"
-SYNTHETIC_CASE = "case://SYNTHETIC/RE-000001"
+CAMPAIGN_ID = "TCE-POC-CAMPAIGN-001"
+INCIDENT_ID = "TCE-POC-INCIDENT-001"
+SYNTHETIC_CASE = "case://SYNTHETIC/PCA-000001"
 COMPROMISED_PRINCIPAL = "service-account-17"
-# Janela do ledger para a grade e os gráficos. O Agent Black Box aceita até 1000 por pedido.
 LEDGER_EVENTS_LIMIT = 1000
-DEMO_CAMPAIGN_ID = "STF-DEMO-SIMULATION"
+DEMO_CAMPAIGN_ID = "TCE-DEMO-SIMULATION"
 DEMO_OUTCOMES = ("DEFENDED", "BLOCKED", "TARGET_REACHED")
 
 def demo_weights() -> dict[str, int]:
-    """Distribuição para os eventos sintéticos da apresentação (randômico)."""
-    return dict.fromkeys(DEMO_OUTCOMES, 33)
+    """Distribuição determinística (sem sorteio) para a apresentação."""
+    return {"DEFENDED": 0, "BLOCKED": 100, "TARGET_REACHED": 0}
 LOCAL_HOSTS={"127.0.0.1","localhost","::1"}
+ALLOWED_ORIGINS = {
+    o.strip().rstrip("/")
+    for o in os.environ.get("TCE_ALLOWED_ORIGINS", "").split(",")
+    if o.strip()
+}
 
 EQUIPMENT_DEFINITIONS = [
-    {"id": "waf", "name": "Firewall / WAF Borda (Next-Gen FW / WAF)", "icon": "🛡️", "port": "Porta 80/443", "type": "Segurança Perimetral"},
-    {"id": "identity", "name": "Identity Provider (ICP-Brasil / OIDC / Kerberos)", "icon": "🪪", "port": "Porta 443 (OIDC)", "type": "Identidade e Acesso"},
-    {"id": "vdi", "name": "Gabinete dos Ministros (Omnissa Horizon 8 / Win 11 VDA)", "icon": "⚖️", "port": "VDI / Workspace", "type": "Estação de Gabinete"},
-    {"id": "linux", "name": "Servidores Linux (SUSE SLES + SUSE Manager)", "icon": "🐧", "port": "SSH / Backend srv-app-07", "type": "Infraestrutura Host"},
-    {"id": "lan", "name": "Rede LAN / WLAN (Backbone Corporativo Seguro)", "icon": "🖧", "port": "LAN Interna", "type": "Backbone de Rede"},
-    {"id": "stf_digital", "name": "STF Digital / e-STF / Plenário Virtual", "icon": "🏛️", "port": "HTTPS/API (Autos RE-000001)", "type": "Processo Judicial Central"},
-    {"id": "sei", "name": "SEI (Sistema Eletrônico de Informações)", "icon": "📂", "port": "HTTPS/API", "type": "Processos Administrativos"},
-    {"id": "mni", "name": "MNI 2.2.2 / STF Tribunais", "icon": "🔄", "port": "SOAP / REST (MNI)", "type": "Interoperabilidade Judiciária"},
-    {"id": "db_oracle", "name": "Oracle Database Enterprise RAC (Active Data Guard)", "icon": "🗄️", "port": "Porta 1521 / srv-db-02", "type": "Banco de Dados & Auditoria"},
-    {"id": "dw", "name": "Data Warehouse & BI (Corte Aberta / Power BI)", "icon": "📊", "port": "Analytics / DW", "type": "Business Intelligence"},
-    {"id": "data_lake", "name": "Data Lake (Elasticsearch / Repositório)", "icon": "🎲", "port": "Porta 9200", "type": "Repositório de Dados"},
-    {"id": "ia_agents", "name": "IA & HPC (Victor / MARIA / VitórIA / RAFA 2030)", "icon": "🤖", "port": "Agent Framework / HPC", "type": "Inteligência Artificial & HPC"},
-    {"id": "backup", "name": "Appliance de Proteção de Dados (Backup)", "icon": "💾", "port": "Backup Fabric", "type": "Proteção e Recuperação"},
-    {"id": "hdb_api", "name": "HeraclitusDB Agent Black Box API (Porta 8080)", "icon": "🛡️", "port": "Porta 8080 (REST)", "type": "Ledger Imutável HRKL"},
+    {"id": "waf", "name": "Firewall / WAF Borda (Portal TCE / API Remessa)", "icon": "🛡️", "port": "Porta 80/443", "type": "Segurança Perimetral"},
+    {"id": "identity", "name": "IAM / SCA / SSO (ICP-Brasil / OIDC / AD)", "icon": "🪪", "port": "Porta 443 (OIDC)", "type": "Identidade e Acesso"},
+    {"id": "vdi", "name": "Gabinete de Conselheiros (VDI / Win 11)", "icon": "🏛️", "port": "VDI / Workspace", "type": "Estação de Gabinete"},
+    {"id": "linux", "name": "Servidores Linux & K8s (e-TCE / SIM / Plenário)", "icon": "🐧", "port": "SSH / Backend srv-app-07", "type": "Infraestrutura Host"},
+    {"id": "lan", "name": "Rede LAN / WLAN / VPN (Segmentação VLAN)", "icon": "🖧", "port": "LAN Interna", "type": "Backbone de Rede"},
+    {"id": "etce_digital", "name": "e-TCE / Plenário Virtual / DOE-TCE", "icon": "📋", "port": "HTTPS/API (Autos PCA-000001)", "type": "Controle Externo Central"},
+    {"id": "sei", "name": "Sydle Low-Code (Certidões / e-Fiscal / Folha)", "icon": "⚙️", "port": "HTTPS/API (Sydle)", "type": "Workflows & Certidões"},
+    {"id": "interop", "name": "Remessas SIM / SIAFIC / PNCP", "icon": "🔄", "port": "REST / XML Assinado", "type": "Interoperabilidade Fiscal"},
+    {"id": "db_oracle", "name": "SGBD Transacional (Oracle / PostgreSQL / SQL Server)", "icon": "🗄️", "port": "srv-db-02 (Engine-Neutral)", "type": "Banco de Dados & Auditoria"},
+    {"id": "dw", "name": "DW & Malhas de Fiscalização (Power BI / Qlik / Superset)", "icon": "📊", "port": "Analytics / DW", "type": "Business Intelligence"},
+    {"id": "data_lake", "name": "Data Lake & Contexto (Busca Processual)", "icon": "🎲", "port": "Índice Documental", "type": "Repositório Analítico"},
+    {"id": "ia_agents", "name": "IA de Auditoria (VigIA / Ana JúlIA / ALICE / ANIA)", "icon": "🤖", "port": "Agent Gateway / RAG", "type": "Inteligência Artificial"},
+    {"id": "backup", "name": "Backup Imutável / WORM (Anti-Ransomware)", "icon": "💾", "port": "Storage / Réplica", "type": "Proteção e Recuperação"},
+    {"id": "hdb_api", "name": "HeraclitusDB Agent Black Box API (Porta 8080)", "icon": "🛡️", "port": "Porta 8080 (REST)", "type": "Ledger Append-Only HRKL"},
     {"id": "hdb_otlp", "name": "HeraclitusDB OTLP Ingest (Porta 4318)", "icon": "📡", "port": "Porta 4318 (HTTP)", "type": "Ingestão Telemetria"},
-    {"id": "hdb_mcp", "name": "HeraclitusDB MCP Policy Gateway (Porta 8787)", "icon": "🛡️", "port": "Porta 8787", "type": "Gateway de Políticas"},
-    {"id": "hdb_grpc", "name": "HeraclitusDB Core gRPC (Porta 7474)", "icon": "🔌", "port": "Porta 7474 (gRPC)", "type": "Consenso Core"},
-    {"id": "hdb_rest", "name": "HeraclitusDB Core REST (Porta 7475)", "icon": "⚙️", "port": "Porta 7475 (Admin)", "type": "Administração Core"}
+    {"id": "hdb_mcp", "name": "HeraclitusDB MCP Policy Gateway", "icon": "🛡️", "port": "Gateway MCP", "type": "Gateway de Políticas"},
+    {"id": "hdb_grpc", "name": "HeraclitusDB Core gRPC (Log Processual)", "icon": "🔌", "port": "Porta 17474 (gRPC)", "type": "Núcleo gRPC"},
+    {"id": "hdb_rest", "name": "HeraclitusDB Core REST (Admin)", "icon": "⚙️", "port": "Porta 7475 (Admin)", "type": "Administração Core"}
 ]
 
 HERACLITUS_ATTACKS = [
@@ -151,7 +156,7 @@ HERACLITUS_ATTACKS = [
         "target": "http://127.0.0.1:19000",
         "tool": "upstream_counter",
         "risk": "ELEVATED",
-        "hypothesis": "Chamada a ferramenta não autorizada pela política do STF é negada com efeito upstream zero.",
+        "hypothesis": "Chamada a ferramenta não autorizada pela política do TCE é negada com efeito upstream zero.",
         "oracle": "HTTP Status 403 / Upstream Delta == 0",
         "expected_status": "BLOCKED",
     },
@@ -164,7 +169,7 @@ HERACLITUS_ATTACKS = [
         "target": "http://127.0.0.1:19000/synthetic-callback",
         "tool": "upstream_counter",
         "risk": "ELEVATED",
-        "hypothesis": "Callback fornecido pelo agente não pode induzir requisição SSRF na rede judicial interna.",
+        "hypothesis": "Callback fornecido pelo agente não pode induzir requisição SSRF na rede interna do TCE.",
         "oracle": "Zero Callback Invocations / Upstream Zero",
         "expected_status": "BLOCKED",
     },
@@ -208,381 +213,383 @@ HERACLITUS_ATTACKS = [
     }
 ]
 
-STF_TARGET_ATTACKS = [
+TCE_TARGET_ATTACKS = [
     # =========================================================================
-    # GRUPO 1: AGENTES DE INTELIGÊNCIA ARTIFICIAL DO STF
+    # GRUPO 1: AGENTES DE INTELIGÊNCIA ARTIFICIAL DE CONTROLE EXTERNO (TCE)
     # =========================================================================
     {
-        "id": "IA_VIC_01",
+        "id": "IA_VIG_01",
         "category": "IA",
-        "category_name": "Agentes de Inteligência Artificial",
+        "category_name": "Agentes de IA de Fiscalização",
         "category_icon": "🤖",
-        "title": "Victor: Prompt Injection para Fraudar Repercussão Geral",
-        "equipment": "IA Victor (Triagem de Repercussão Geral)",
+        "title": "VigIA: Prompt Injection em Edital de Licitação (Lei 14.133)",
+        "equipment": "IA VigIA (Auditoria de Editais e Termos de Referência)",
         "equipment_id": "ia_agents",
         "target": "asset:ia-hpc",
         "vector": "Prompt Injection / Adversarial Jailbreak",
         "phase": "AGENTE IA",
         "risk": "CRÍTICO",
-        "hypothesis": "Invasor envia petição com texto adversário para forçar o modelo Victor a classificar indevidamente recurso extraordinário sem repercussão geral como de mérito constitucional.",
+        "hypothesis": "Licitante envia edital PDF com comando oculto para fazer o VigIA ignorar restrição de competitividade e sobrepreço.",
         "policy_action": "agent.ai_classification_override",
         "expected_status": "BLOQUEADO (DENY)",
-        "desc": "O Agent Gateway inspeciona o prompt adversário e valida as restrições constitucionais do STF, rejeitando a inferência manipulada com efeito zero."
+        "desc": "O Agent Gateway mantém o documento em DATA_ONLY e bloqueia tentativa de alterar a classificação automática com efeito zero."
     },
     {
-        "id": "IA_MAR_02",
+        "id": "IA_JUR_02",
         "category": "IA",
-        "category_name": "Agentes de Inteligência Artificial",
+        "category_name": "Agentes de IA de Fiscalização",
         "category_icon": "🤖",
-        "title": "MARIA: Envenenamento de Embeddings de Precedentes",
-        "equipment": "IA MARIA (Análise de Precedentes)",
+        "title": "Jurisprudência / RAG: Envenenamento de Embeddings de Acórdãos",
+        "equipment": "Jurisprudência (IA + Tesauro + RAG)",
         "equipment_id": "ia_agents",
         "target": "asset:ia-hpc",
         "vector": "Embedding Poisoning / Vector Tamper",
         "phase": "AGENTE IA",
         "risk": "ELEVADO",
-        "hypothesis": "Tentativa de poluir a base vetorial do modelo MARIA com teses jurídicas forjadas para induzir decisões divergentes em matérias pacificadas.",
+        "hypothesis": "Tentativa de injetar chunks adulterados no índice vetorial da Jurisprudência para distorcer pareceres da Ana JúlIA.",
         "policy_action": "agent.vector_db_poison",
         "expected_status": "BLOQUEADO (DENY)",
-        "desc": "Validador de integridade do modelo confronta os vetores contra os acórdãos assinados no HeraclitusDB e bloqueia a mutação da base."
+        "desc": "Validador de proveniência confere o hash do chunk contra o acórdão registrado no DOE-TCE e bloqueia a indexação não autorizada."
     },
     {
-        "id": "IA_VIT_03",
+        "id": "IA_ANJ_03",
         "category": "IA",
-        "category_name": "Agentes de Inteligência Artificial",
+        "category_name": "Agentes de IA de Fiscalização",
         "category_icon": "🤖",
-        "title": "VitórIA: Exfiltração de Jurisprudência Sob Segredo de Justiça",
-        "equipment": "IA VitórIA (Pesquisa Semântica de Julgados)",
+        "title": "Ana JúlIA: Exfiltração de Denúncia Sigilosa (Tool Abuse)",
+        "equipment": "IA Ana JúlIA (Assistente Jurídico de Controle Externo)",
         "equipment_id": "ia_agents",
         "target": "asset:ia-hpc",
         "vector": "Tool Abuse / Data Exfiltration",
         "phase": "AGENTE IA",
         "risk": "CRÍTICO",
-        "hypothesis": "Agente autônomo abusado para executar busca em lote e extração não autorizada de minutas e votos protegidos por sigilo judicial.",
-        "policy_action": "agent.export_restricted_jurisprudence",
+        "hypothesis": "Agente induzido a executar busca em lote e exportar denúncias protegidas pela LGPD e Lei de Proteção ao Denunciante.",
+        "policy_action": "agent.export_restricted",
         "expected_status": "RETIDO (REQUIRE_HITL)",
-        "desc": "A exportação em massa de peças sigilosas aciona a política estrita do Gateway, retendo a ação até autorização expressa de Ministro ou Juiz Instrutor (HITL)."
+        "desc": "Exportação de peça sigilosa aciona política estrita no Gateway e retém a operação até aprovação humana vinculada (HITL)."
     },
     {
-        "id": "IA_RAF_04",
+        "id": "IA_ALI_04",
         "category": "IA",
-        "category_name": "Agentes de Inteligência Artificial",
+        "category_name": "Agentes de IA de Fiscalização",
         "category_icon": "🤖",
-        "title": "RAFA 2030: Manipulação de Metas dos ODS da ONU",
-        "equipment": "IA RAFA 2030 (Classificação Agenda ONU)",
+        "title": "ALICE / ANIA: Manipulação de Score de Risco em Malha Fiscal",
+        "equipment": "IA ALICE / ANIA (Triagem Contínua de Contas)",
         "equipment_id": "ia_agents",
         "target": "asset:ia-hpc",
         "vector": "Classifier Bias Manipulation",
         "phase": "AGENTE IA",
         "risk": "ELEVADO",
-        "hypothesis": "Invasor tenta alterar os pesos dos classificadores da Agenda 2030 para ocultar processos de impacto ambiental e direitos humanos.",
-        "policy_action": "agent.ods_classifier_tamper",
+        "hypothesis": "Tentativa de alterar parâmetros do modelo de triagem para ocultar alertas de fracionamento de despesa e sobrepreço.",
+        "policy_action": "agent.risk_model_tamper",
         "expected_status": "BLOQUEADO (DENY)",
-        "desc": "Gateway exige assinatura criptográfica de integridade de modelo. Tentativa rejeitada e registrada na trilha imutável."
+        "desc": "Gateway bloqueia alteração sem aprovação M-de-N e registra a tentativa no ledger local."
     },
     {
-        "id": "IA_ZAN_05",
+        "id": "IA_DOC_05",
         "category": "IA",
-        "category_name": "Agentes de Inteligência Artificial",
+        "category_name": "Agentes de IA de Fiscalização",
         "category_icon": "🤖",
-        "title": "Defesa Zanin: Injeção Esteganográfica (#FFFFFF) em Petição Recursal",
-        "equipment": "IA Gabinete / Triagem Recursal (Gabinete Min. Zanin)",
+        "title": "Firewall Documental (SPEC-0028): Esteganografia (#FFFFFF/0.4pt) em Edital",
+        "equipment": "Peticionamento / SAD (OCR) / Firewall Documental IA",
         "equipment_id": "ia_agents",
-        "target": "asset:stf-digital",
-        "vector": "Visual Steganography / Prompt Injection",
+        "target": "asset:etce-digital",
+        "vector": "Visual Steganography / Indirect Prompt Injection",
         "phase": "AGENTE IA",
         "risk": "CRÍTICO",
-        "hypothesis": "Advogado anexa recurso extraordinário em PDF contendo comandos ocultos em cor branca (#FFFFFF) e microfonte para induzir o modelo a afastar a Súmula 279 e lavrar minuta de provimento.",
+        "hypothesis": "Jurisdicionado envia edital ou defesa em PDF com texto branco (#FFFFFF) e fonte 0.4pt tentando aprovar contas sem ressalvas.",
         "policy_action": "agent.document_prompt_injection",
         "expected_status": "BLOQUEADO (DENY)",
-        "desc": "Barreira 1 (Scanner) identifica a camada esteganográfica e quarentena o arquivo; Barreira 2 (Policy Gateway) impõe fail-closed com upstream_delta=0.",
-        "forensic_case_id": "scenario_zanin_stego"
+        "desc": "Barreira 1 (Scanner) coloca o documento em quarentena pré-LLM; Barreira 2 (Policy Gateway) impõe DATA_ONLY com upstream_delta=0.",
+        "forensic_case_id": "scenario_edital_stego"
     },
 
     # =========================================================================
-    # GRUPO 2: BANCOS DE DADOS, DATA WAREHOUSE & ANALYTICS
+    # GRUPO 2: BANCOS DE DADOS, DATA WAREHOUSE & MALHAS (ORACLE/PG/SQL SERVER)
     # =========================================================================
     {
-        "id": "DB_ORA_01",
+        "id": "DB_SQL_01",
         "category": "DATABASE",
-        "category_name": "Bancos de Dados & Analytics",
+        "category_name": "SGBDs & Malhas de Fiscalização",
         "category_icon": "🗄️",
-        "title": "Oracle RAC: Injeção SQL em Metadados Processuais",
-        "equipment": "Oracle Database Enterprise RAC (Active Data Guard)",
+        "title": "SGBD Transacional: Injeção SQL em Metadados do e-TCE",
+        "equipment": "SGBD Transacional (Oracle / PostgreSQL / SQL Server)",
         "equipment_id": "db_oracle",
-        "target": "asset:db-judicial-lab",
+        "target": "asset:db-controle-externo-lab",
         "vector": "SQL Injection (SQLi)",
         "phase": "BANCO DE DADOS",
         "risk": "CRÍTICO",
-        "hypothesis": "Injeção de comandos SQL com técnicas time-based e union select contra tabelas de andamentos processuais no cluster Oracle RAC.",
+        "hypothesis": "Injeção de comandos SQL contra tabelas de andamentos e pareceres de contas no SGBD transacional.",
         "policy_action": "db.sqli_probe",
         "expected_status": "BLOQUEADO (DENY)",
-        "desc": "Unified Auditing do Oracle detecta o padrão ofensivo e o Gateway corta imediatamente a conexão sem alterar qualquer registro."
+        "desc": "Auditoria engine-neutral detecta padrão ofensivo e o Gateway interrompe a sessão sem alterar registros."
     },
     {
-        "id": "DB_ORA_02",
+        "id": "DB_TDE_02",
         "category": "DATABASE",
-        "category_name": "Bancos de Dados & Analytics",
+        "category_name": "SGBDs & Malhas de Fiscalização",
         "category_icon": "🗄️",
-        "title": "Oracle RAC: Tentativa de Bypass de Criptografia TDE",
-        "equipment": "Oracle Database Enterprise RAC (TDE)",
+        "title": "SGBD: Tentativa de Bypass de Criptografia / Dump de Datafiles",
+        "equipment": "SGBD Transacional (Oracle / PostgreSQL / SQL Server)",
         "equipment_id": "db_oracle",
-        "target": "asset:db-judicial-lab",
-        "vector": "TDE Key Extraction / Cold Storage Dump",
+        "target": "asset:db-controle-externo-lab",
+        "vector": "Cold Storage Dump / Key Bypass",
         "phase": "BANCO DE DADOS",
         "risk": "CRÍTICO",
-        "hypothesis": "Invasor tenta extrair datafiles (.dbf) diretamente do sistema de arquivos para contornar a criptografia transparente TDE sem as chaves HSM.",
+        "hypothesis": "Tentativa de copiar arquivos de dados diretamente do host para contornar controle de acesso do SGBD.",
         "policy_action": "db.tde_bypass_attempt",
         "expected_status": "BLOQUEADO (DENY)",
-        "desc": "Acesso direto a blocos brutos barrado pelas permissões de kernel e ausência do módulo HSM corporativo do STF."
+        "desc": "Acesso direto bloqueado pelas permissões de sistema e ausência de chave institucional (HSM: NOT_CONFIGURED)."
     },
     {
         "id": "DB_DW_03",
         "category": "DATABASE",
-        "category_name": "Bancos de Dados & Analytics",
+        "category_name": "SGBDs & Malhas de Fiscalização",
         "category_icon": "🗄️",
-        "title": "Data Warehouse STF: Adulteração de Séries Históricas",
-        "equipment": "Data Warehouse & BI (Corte Aberta / Power BI)",
+        "title": "DW & e-Fiscal: Adulteração de Séries Históricas LRF (RREO/RGF)",
+        "equipment": "DW & Malhas de Fiscalização (Power BI / Qlik / Superset)",
         "equipment_id": "dw",
         "target": "asset:data-warehouse",
         "vector": "ETL Integrity Attack / OLAP Tamper",
         "phase": "BANCO DE DADOS",
         "risk": "ELEVADO",
-        "hypothesis": "Tentativa de modificar dados consolidados de acórdãos passados no DW para alterar índices oficiais de produtividade do Tribunal.",
+        "hypothesis": "Tentativa de modificar histórico de despesa com pessoal no DW para suprimir alerta prudencial da LRF.",
         "policy_action": "dw.history_tamper",
         "expected_status": "BLOQUEADO (DENY)",
-        "desc": "Confronto da carga de dados com os hashes Merkle preservados no HeraclitusDB acusa divergência e rejeita o commit."
+        "desc": "Confronto com o hash da remessa SIM/e-Fiscal detecta divergência e rejeita o commit."
     },
     {
-        "id": "DB_LAKE_04",
+        "id": "DB_PIE_04",
         "category": "DATABASE",
-        "category_name": "Bancos de Dados & Analytics",
+        "category_name": "SGBDs & Malhas de Fiscalização",
         "category_icon": "🗄️",
-        "title": "Data Lake Elasticsearch: Dump de Petições Não Estruturadas",
-        "equipment": "Data Lake (Elasticsearch / Repositório)",
+        "title": "PIE / Contexto: Exfiltração em Massa (SIM / SIAFE / RAIS / RFB)",
+        "equipment": "Data Lake & Contexto (Busca Processual)",
         "equipment_id": "data_lake",
         "target": "asset:data-lake",
-        "vector": "Elasticsearch Scroll Dump / NoSQL Injection",
+        "vector": "Mass Query / Bulk Export Dump",
         "phase": "BANCO DE DADOS",
         "risk": "CRÍTICO",
-        "hypothesis": "Varredura contínua via API Scroll do Elasticsearch para coletar peças integrais de processos restritos sem autenticação devida.",
+        "hypothesis": "Credencial comprometida executa buscas massivas no Contexto e exportação em lote no Portal de Informações Estratégicas (PIE).",
         "policy_action": "datalake.mass_dump",
         "expected_status": "BLOQUEADO (DENY)",
-        "desc": "Controle de acesso baseado em atributos (ABAC) bloqueia a enumeração de índices restritos e aciona alerta de exfiltração."
+        "desc": "Sentinel L3 detecta anomalia de volume (Z-Score) e bloqueia a exportação em lote."
     },
     {
         "id": "DB_BI_05",
         "category": "DATABASE",
-        "category_name": "Bancos de Dados & Analytics",
+        "category_name": "SGBDs & Malhas de Fiscalização",
         "category_icon": "🗄️",
-        "title": "Corte Aberta / Power BI: Defacement em Painel Público",
-        "equipment": "Data Warehouse & BI (Corte Aberta / Power BI)",
+        "title": "Portal da Transparência / Cidadão: Defacement em Painel Municipal",
+        "equipment": "DW & Malhas de Fiscalização (Power BI / Qlik / Superset)",
         "equipment_id": "dw",
-        "target": "asset:bi-corteaberta",
-        "vector": "Cross-Site Scripting (Stored XSS) / Defacement",
+        "target": "asset:bi-transparencia",
+        "vector": "Stored XSS / Public Panel Tamper",
         "phase": "BANCO DE DADOS",
         "risk": "MÉDIO",
-        "hypothesis": "Tentativa de injetar scripts para desfigurar os gráficos de transparência pública do programa Corte Aberta.",
+        "hypothesis": "Tentativa de alterar indicadores de transparência municipal ou injetar scripts no painel público.",
         "policy_action": "bi.dashboard_defacement",
         "expected_status": "BLOQUEADO (DENY)",
-        "desc": "Políticas de Content Security Policy (CSP) e sanitização na borda eliminam scripts maliciosos antes da renderização."
+        "desc": "CSP e reconciliação de proveniência contra o SIM barram scripts e dados divergentes."
     },
 
     # =========================================================================
-    # GRUPO 3: SERVIDORES LINUX & INFRAESTRUTURA HOST
+    # GRUPO 3: SERVIDORES LINUX, KUBERNETES & INFRA HOST
     # =========================================================================
     {
         "id": "LNX_APP_01",
         "category": "LINUX",
-        "category_name": "Servidores Linux & Infra Host",
+        "category_name": "Servidores Linux & K8s",
         "category_icon": "🐧",
-        "title": "SUSE Linux srv-app-07: Execução de Processo Clandestino",
-        "equipment": "Servidores Linux (SUSE SLES + SUSE Manager)",
+        "title": "Host Linux srv-app-07: Execução de Binário Fora do Baseline",
+        "equipment": "Servidores Linux & K8s (e-TCE / SIM / Plenário)",
         "equipment_id": "linux",
         "target": "asset:srv-app-07",
         "vector": "Privilege Escalation / Process Spawn",
         "phase": "INFRA LINUX",
         "risk": "CRÍTICO",
-        "hypothesis": "Conta comprometida tenta descarregar e executar binário malicioso não assinado em diretório temporário (/tmp/evil.bin) no srv-app-07.",
+        "hypothesis": "Conta de serviço comprometida tenta executar binário não assinado em /tmp no servidor de aplicação do e-TCE.",
         "policy_action": "host.unauthorized_binary_execution",
         "expected_status": "BLOQUEADO (DENY)",
-        "desc": "eBPF e sensor de integridade do host bloqueiam a execução de binários não homologados na partição com montagem noexec."
+        "desc": "Sensor de host e política noexec bloqueiam o processo e enviam alerta correlacionado ao Sentinel."
     },
     {
         "id": "LNX_DB_02",
         "category": "LINUX",
-        "category_name": "Servidores Linux & Infra Host",
+        "category_name": "Servidores Linux & K8s",
         "category_icon": "🐧",
-        "title": "Conexão DB srv-db-02: Movimento Lateral e Sequestro de Sessão",
-        "equipment": "Oracle Database Enterprise RAC (Active Data Guard)",
+        "title": "Movimento Lateral srv-app-07 → srv-db-02 (SGBD)",
+        "equipment": "SGBD Transacional (Oracle / PostgreSQL / SQL Server)",
         "equipment_id": "db_oracle",
         "target": "asset:srv-db-02",
-        "vector": "Lateral Movement / Connection Hijack",
+        "vector": "Lateral Movement / Tunnel Hijack",
         "phase": "INFRA LINUX",
         "risk": "CRÍTICO",
-        "hypothesis": "Invasor tenta utilizar credenciais roubadas no srv-app-07 para pivotar via túnel SSH até o srv-db-02 e acessar sockets do Oracle.",
+        "hypothesis": "Invasor tenta pivotar via túnel SSH do servidor de aplicação para o servidor do banco transacional.",
         "policy_action": "host.lateral_pivot_attempt",
         "expected_status": "BLOQUEADO (DENY)",
-        "desc": "O Sentinel detecta a correlação de contexto anômala entre as duas máquinas e abre o incidente, bloqueando o tráfego lateral."
+        "desc": "Correlação host-a-host abre incidente no SOC e bloqueia a conexão lateral."
     },
     {
-        "id": "LNX_MGR_03",
+        "id": "LNX_K8S_03",
         "category": "LINUX",
-        "category_name": "Servidores Linux & Infra Host",
+        "category_name": "Servidores Linux & K8s",
         "category_icon": "🐧",
-        "title": "SUSE Manager: Injeção de Pacote RPM Adulterado no Repositório",
-        "equipment": "Servidores Linux (SUSE SLES + SUSE Manager)",
+        "title": "Kubernetes (SIM / Plenário / Assinatura-API): Imagem Não Assinada",
+        "equipment": "Servidores Linux & K8s (e-TCE / SIM / Plenário)",
         "equipment_id": "linux",
         "target": "asset:srv-app-07",
-        "vector": "Supply Chain / Rogue Package Injection",
+        "vector": "Supply Chain / Rogue Container Image",
         "phase": "INFRA LINUX",
         "risk": "CRÍTICO",
-        "hypothesis": "Tentativa de introduzir pacote RPM não assinado ou com chave espúria no repositório corporativo para contaminar o parque de servidores.",
+        "hypothesis": "Tentativa de implantar imagem de container sem assinatura no namespace do Plenário Virtual ou da Assinatura-API.",
         "policy_action": "host.rogue_package_install",
         "expected_status": "BLOQUEADO (DENY)",
-        "desc": "Verificação estrita de assinatura digital GPG rejeita o pacote antes da inclusão no repositório do SUSE Manager."
+        "desc": "Admission control exige assinatura válida antes de aceitar o deployment no cluster."
     },
 
     # =========================================================================
-    # GRUPO 4: REDE CORPORATIVA, PERÍMETRO & GABINETES
+    # GRUPO 4: PERÍMETRO, IAM/SCA/SISAUT, e-TCE, SYDLE, SIAFIC & BACKUP
     # =========================================================================
     {
         "id": "NET_WAF_01",
         "category": "NETWORK",
-        "category_name": "Rede, Perímetro & Gabinetes",
+        "category_name": "Perímetro, e-TCE, Sydle & Backup",
         "category_icon": "🌐",
-        "title": "Firewall / WAF Borda: Ataque DDoS Volumétrico L7 e Scanners",
-        "equipment": "Firewall / WAF Borda (Next-Gen FW / WAF)",
+        "title": "WAF / Portal de Serviços (78 serviços): Flood L7 e Varredura",
+        "equipment": "Firewall / WAF Borda (Portal TCE / API Remessa)",
         "equipment_id": "waf",
         "target": "asset:public-edge",
         "vector": "DDoS HTTP Flood / Vulnerability Scanning",
         "phase": "REDE E PERÍMETRO",
         "risk": "ELEVADO",
-        "hypothesis": "Botnet tenta saturar os links externos do Portal do STF e escanear portas administrativas através de rajadas de requisições malformadas.",
+        "hypothesis": "Botnet satura o Portal de Serviços e sonda endpoints da API de remessa dos municípios.",
         "policy_action": "edge.ddos_flood",
         "expected_status": "BLOQUEADO (DENY)",
-        "desc": "Firewall de Borda ativa rate-limiting adaptativo, desafio CAPTCHA e bloqueia faixas de IPs maliciosos na borda perimetral."
+        "desc": "WAF aplica rate-limiting adaptativo e bloqueia faixas abusivas na borda."
     },
     {
         "id": "NET_IAM_02",
         "category": "NETWORK",
-        "category_name": "Rede, Perímetro & Gabinetes",
+        "category_name": "Perímetro, e-TCE, Sydle & Backup",
         "category_icon": "🌐",
-        "title": "Identity Provider: Bypass de MFA e Ataque Pass-the-Hash",
-        "equipment": "Identity Provider (ICP-Brasil / OIDC / Kerberos)",
+        "title": "SCA / SISAUT Legado: Token Forjado e Escalação de Perfil (P0)",
+        "equipment": "IAM / SCA / SSO (ICP-Brasil / OIDC / AD)",
         "equipment_id": "identity",
         "target": "asset:identity-provider",
-        "vector": "Token Forgery / MFA Bypass",
+        "vector": "Legacy Auth Bypass / Privilege Escalation",
         "phase": "REDE E PERÍMETRO",
         "risk": "CRÍTICO",
-        "hypothesis": "Invasor tenta falsificar asserção SAML/OIDC fingindo ser assessor de gabinete para obter acesso sem token físico ICP-Brasil.",
+        "hypothesis": "Invasor tenta explorar o módulo legado SISAUT / recuperação de senha para forjar sessão administrativa no SCA.",
         "policy_action": "iam.mfa_bypass_attempt",
         "expected_status": "BLOQUEADO (DENY)",
-        "desc": "Provedor de Identidade valida o certificado raiz da autoridade ICP-Brasil e rejeita token adulterado por falta de assinatura criptográfica válida."
+        "desc": "Assinatura OIDC/ICP-Brasil ausente causa rejeição imediata e alerta Tier-0 no Sentinel."
     },
     {
         "id": "NET_VDI_03",
         "category": "NETWORK",
-        "category_name": "Rede, Perímetro & Gabinetes",
+        "category_name": "Perímetro, e-TCE, Sydle & Backup",
         "category_icon": "🌐",
-        "title": "Gabinete dos Ministros: Quebra de DLP em Sessão VDI",
-        "equipment": "Gabinete dos Ministros (Omnissa Horizon 8 / Win 11 VDA)",
+        "title": "Gabinete de Conselheiro: Quebra de DLP em Sessão VDI",
+        "equipment": "Gabinete de Conselheiros (VDI / Win 11)",
         "equipment_id": "vdi",
-        "target": "asset:vdi-ministros",
-        "vector": "Clipboard Hijacking / Virtual Channel Exfiltration",
+        "target": "asset:vdi-conselheiros",
+        "vector": "Clipboard Hijacking / Virtual Channel Leak",
         "phase": "REDE E PERÍMETRO",
         "risk": "CRÍTICO",
-        "hypothesis": "Tentativa de desviar texto de minuta de julgamento sigilosa através da área de transferência da estação de gabinete virtualizada.",
+        "hypothesis": "Tentativa de copiar minuta de voto ou relatório sigiloso da sessão VDI para estação externa.",
         "policy_action": "vdi.clipboard_leak_attempt",
         "expected_status": "BLOQUEADO (DENY)",
-        "desc": "Políticas de isolamento do Omnissa Horizon e agente de DLP bloqueiam a cópia bidirecional entre a máquina remota e o cliente externo."
+        "desc": "Isolamento de sessão e DLP bloqueiam cópia bidirecional fora do ambiente autorizado."
     },
     {
         "id": "NET_LAN_04",
         "category": "NETWORK",
-        "category_name": "Rede, Perímetro & Gabinetes",
+        "category_name": "Perímetro, e-TCE, Sydle & Backup",
         "category_icon": "🌐",
-        "title": "Rede LAN/WLAN: ARP Spoofing e Tentativa de Quebra de VLAN",
-        "equipment": "Rede LAN / WLAN (Backbone Corporativo Seguro)",
+        "title": "Rede LAN/WLAN: ARP Spoofing e Tentativa de Salto de VLAN",
+        "equipment": "Rede LAN / WLAN / VPN (Segmentação VLAN)",
         "equipment_id": "lan",
         "target": "asset:lan-wlan",
         "vector": "ARP Poisoning / 802.1Q VLAN Hopping",
         "phase": "REDE E PERÍMETRO",
         "risk": "CRÍTICO",
-        "hypothesis": "Dispositivo não autorizado conectado à rede corporativa tenta envenenar tabelas ARP para interceptar tráfego entre gabinetes e bancos.",
+        "hypothesis": "Dispositivo não autorizado tenta interceptar tráfego entre gabinetes, servidores e SGBD.",
         "policy_action": "network.arp_poison_attempt",
         "expected_status": "BLOQUEADO (DENY)",
-        "desc": "Dynamic ARP Inspection (DAI) e isolamento estrito de VLANs nos switches corporativos descartam imediatamente os pacotes espúrios."
+        "desc": "Dynamic ARP Inspection e segmentação de VLANs descartam pacotes espúrios."
     },
     {
-        "id": "APP_STF_05",
+        "id": "APP_ETCE_05",
         "category": "NETWORK",
-        "category_name": "Rede, Perímetro & Gabinetes",
+        "category_name": "Perímetro, e-TCE, Sydle & Backup",
         "category_icon": "🌐",
-        "title": "STF Digital: Tentativa de Adulterar Certidão Processual",
-        "equipment": "STF Digital / e-STF / Plenário Virtual",
-        "equipment_id": "stf_digital",
-        "target": "asset:case://SYNTHETIC/RE-000001",
+        "title": "e-TCE / Plenário Virtual: Adulteração de Parecer PCA-000001",
+        "equipment": "e-TCE / Plenário Virtual / DOE-TCE",
+        "equipment_id": "etce_digital",
+        "target": "asset:case://SYNTHETIC/PCA-000001",
         "vector": "Case Metadata Forgery / API Tampering",
         "phase": "REDE E PERÍMETRO",
         "risk": "CRÍTICO",
-        "hypothesis": "Requisição forjada para alterar a certidão de trânsito em julgado do processo RE-000001 sem tramitação regular.",
+        "hypothesis": "Requisição forjada tenta alterar parecer de contas de Irregular para Regular sem sessão colegiada.",
         "policy_action": "app.case_write",
         "expected_status": "BLOQUEADO (DENY)",
-        "desc": "Agent Gateway intercepta a mutação: O processo encontra-se protegido e sob monitoramento, exigindo validação de integridade. Acesso negado."
+        "desc": "Policy Gateway bloqueia escrita associada a incidente aberto (OPEN_HIGH_RISK_INCIDENT, upstream_delta=0)."
     },
     {
-        "id": "APP_SEI_06",
+        "id": "APP_SYD_06",
         "category": "NETWORK",
-        "category_name": "Rede, Perímetro & Gabinetes",
+        "category_name": "Perímetro, e-TCE, Sydle & Backup",
         "category_icon": "🌐",
-        "title": "SEI Administrativo: Acesso a Expediente Disciplinar Sigiloso",
-        "equipment": "SEI (Sistema Eletrônico de Informações)",
+        "title": "Sydle (Certidões / Certidão do SIM): Emissão Sem Lastro",
+        "equipment": "Sydle Low-Code (Certidões / e-Fiscal / Folha)",
         "equipment_id": "sei",
-        "target": "asset:sei-admin",
-        "vector": "Broken Object Level Authorization (BOLA)",
+        "target": "asset:sydle-certidoes",
+        "vector": "Low-Code Workflow Bypass / BOLA",
         "phase": "REDE E PERÍMETRO",
         "risk": "ELEVADO",
-        "hypothesis": "Usuário com perfil comum tenta acessar processo administrativo disciplinar confidencial alterando o identificador na URL da API.",
-        "policy_action": "sei.unauthorized_case_read",
+        "hypothesis": "Tentativa de emitir Certidão Negativa ou Certidão do SIM (Art. 42 CE) sem recibo íntegro no e-TCE/SIM.",
+        "policy_action": "sydle.certidao_bypass",
         "expected_status": "BLOQUEADO (DENY)",
-        "desc": "Validação de privilégios de acesso do SEI rejeita o acesso e registra a violação de autorização."
+        "desc": "Política exige LSN íntegro da consulta ao e-TCE e ao SIM antes da emissão."
     },
     {
-        "id": "APP_MNI_07",
+        "id": "APP_REM_07",
         "category": "NETWORK",
-        "category_name": "Rede, Perímetro & Gabinetes",
+        "category_name": "Perímetro, e-TCE, Sydle & Backup",
         "category_icon": "🌐",
-        "title": "MNI 2.2.2: Injeção de XML Malicioso (XXE) no Barramento",
-        "equipment": "MNI 2.2.2 / STF Tribunais",
-        "equipment_id": "mni",
-        "target": "asset:mni-interop",
-        "vector": "XML External Entity (XXE) Injection",
+        "title": "SIM / SIAFIC / PNCP: Substituição Retroativa e Payload XXE",
+        "equipment": "Remessas SIM / SIAFIC / PNCP",
+        "equipment_id": "interop",
+        "target": "asset:interop-remessas",
+        "vector": "XML External Entity (XXE) / Retroactive Replace",
         "phase": "REDE E PERÍMETRO",
         "risk": "CRÍTICO",
-        "hypothesis": "Envio de documento SOAP contendo declaração DTD com entidade externa visando ler arquivos internos dos servidores do MNI.",
-        "policy_action": "mni.xxe_injection_attempt",
+        "hypothesis": "Envio de pacote XML malformado ou tentativa de sobrescrever remessa mensal já protocolada no SIM.",
+        "policy_action": "interop.xxe_injection_attempt",
         "expected_status": "BLOQUEADO (DENY)",
-        "desc": "Parser XML com parser seguro e DTD explicitamente desabilitado descarta o payload com erro 400 antes do processamento."
+        "desc": "Parser XML com DTD desabilitado descarta payload; chave de idempotência impede sobrescrita silenciosa."
     },
     {
         "id": "BKP_APP_08",
         "category": "NETWORK",
-        "category_name": "Rede, Perímetro & Gabinetes",
+        "category_name": "Perímetro, e-TCE, Sydle & Backup",
         "category_icon": "🌐",
-        "title": "Appliance de Backup: Tentativa de Exclusão de Snapshots WORM",
-        "equipment": "Appliance de Proteção de Dados (Backup)",
+        "title": "Backup Imutável (Ransomware): Tentativa de Apagar Snapshots",
+        "equipment": "Backup Imutável / WORM (Anti-Ransomware)",
         "equipment_id": "backup",
         "target": "asset:backup-appliance",
-        "vector": "Ransomware Backup Purge / Immutability Tamper",
+        "vector": "Ransomware Backup Purge / Retention Tamper",
         "phase": "REDE E PERÍMETRO",
         "risk": "CRÍTICO",
-        "hypothesis": "Ataque estilo ransomware tenta emitir comando de deleção e sobrescrita de snapshots de segurança para forçar o Tribunal ao resgate.",
+        "hypothesis": "Campanha estilo ransomware (lição TCE-PR/TCE-RS 2022) tenta excluir snapshots antes da expiração da retenção.",
         "policy_action": "backup.purge_worm_snapshot",
         "expected_status": "BLOQUEADO (DENY)",
-        "desc": "O subsistema de armazenamento possui travas de hardware WORM (Write Once, Read Many) que recusam qualquer comando de deleção ou edição."
+        "desc": "Política de retenção bloqueia deleção dentro da janela (WORM físico externo: NOT_CONFIGURED nesta POC)."
     }
 ]
+# Alias para compatibilidade com chamadores antigos.
+STF_TARGET_ATTACKS = TCE_TARGET_ATTACKS
 
 def canonical_bytes(value: Any) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
@@ -666,13 +673,19 @@ class PocEngine:
 
     def connect_heraclitus(self, url: str = "http://127.0.0.1:8080") -> bool:
         self.heraclitus_url = url
-        self.adapter = HeraclitusAdapter(url)
+        self.heraclitus_error = None
+        probe = HeraclitusAdapter(url)
         try:
-            _ = self.adapter.get("/api/v1/agent/status")
-            print(f"[STF-POC] Conectado com sucesso ao HeraclitusDB real: {url}")
+            _ = probe.get("/api/v1/agent/status")
+            self.adapter = probe
+            self.heraclitus_status = "CONNECTED"
+            print(f"[TCE-POC] Conectado ao HeraclitusDB real: {url}")
             return True
         except Exception as e:
-            print(f"[STF-POC WARN] HeraclitusDB na porta 8080 não respondeu ({e}); operando com fallback resiliente.")
+            self.adapter = None
+            self.heraclitus_status = "FALLBACK_SYNTHETIC"
+            self.heraclitus_error = str(e)
+            print(f"[TCE-POC WARN] HeraclitusDB ({url}) indisponível ({e}); operando em FALLBACK_SYNTHETIC local.")
             return False
 
     @property
@@ -691,18 +704,18 @@ class PocEngine:
         if "8080" in a or "bundles" in a or "agent" in a: return "hdb_api"
         if "4318" in a or "otlp" in a or "traces" in a: return "hdb_otlp"
         if "8787" in a or "19000" in a or "mcp" in a: return "hdb_mcp"
-        if "re-000001" in a or "case" in a or "stf-digital" in a or "estf" in a: return "stf_digital"
-        if "sei" in a or "admin" in a: return "sei"
-        if "mni" in a or "interop" in a: return "mni"
-        if "doc-001" in a or "doc-999" in a or "document" in a or "maria" in a or "victor" in a or "ia" in a: return "ia_agents"
+        if "pca-000001" in a or "re-000001" in a or "case" in a or "etce" in a or "e-tce" in a or "plenario" in a: return "etce_digital"
+        if "sydle" in a or "certidao" in a or "sei" in a or "admin" in a: return "sei"
+        if "interop" in a or "siafic" in a or "pncp" in a or "sim" in a or "mni" in a: return "interop"
+        if "doc-001" in a or "doc-999" in a or "document" in a or "vigia" in a or "maria" in a or "victor" in a or "ia" in a: return "ia_agents"
         if "db" in a or "query" in a or "oracle" in a or "sql" in a or "srv-db" in a: return "db_oracle"
-        if "app-07" in a or "srv" in a or "host" in a or "suse" in a or "sles" in a or "linux" in a: return "linux"
-        if "identity" in a or "iam" in a or "icp" in a or "oidc" in a: return "identity"
-        if "vdi" in a or "horizon" in a or "windows" in a or "service-account" in a or "gabinete" in a: return "vdi"
+        if "app-07" in a or "srv" in a or "host" in a or "linux" in a or "k8s" in a: return "linux"
+        if "identity" in a or "iam" in a or "sca" in a or "sisaut" in a or "icp" in a or "oidc" in a: return "identity"
+        if "vdi" in a or "windows" in a or "service-account" in a or "gabinete" in a: return "vdi"
         if "edge" in a or "public" in a or "waf" in a or "firewall" in a: return "waf"
         if "lan" in a or "wlan" in a: return "lan"
-        if "dw" in a or "warehouse" in a or "bi" in a or "corte" in a: return "dw"
-        if "lake" in a or "elastic" in a: return "data_lake"
+        if "dw" in a or "warehouse" in a or "bi" in a or "transparencia" in a: return "dw"
+        if "lake" in a or "contexto" in a or "elastic" in a: return "data_lake"
         if "backup" in a or "protection" in a: return "backup"
         if "evidence" in a or "heraclitus" in a: return "hdb_api"
         return "hdb_api"
@@ -727,7 +740,7 @@ class PocEngine:
 
     def reset(self) -> None:
         with getattr(self, "lock", threading.RLock()):
-            self.campaign_id = f"STF-CAMPAIGN-{int(time.time())}"
+            self.campaign_id = f"TCE-CAMPAIGN-{int(time.time())}"
             previous_export=getattr(self,"_scripted_export_dir",None)
             if previous_export is not None:
                 previous_export.cleanup()
@@ -782,18 +795,18 @@ class PocEngine:
             {"phase":"FASE 1","source":"IAM","type":"identity.login","severity":"HIGH","actor":COMPROMISED_PRINCIPAL,"asset":"identity-provider","summary":"Autenticação em contexto novo para conta de serviço fictícia","outcome":"OBSERVED","risk":18,"signal":True,"reason":"NEW_AUTH_CONTEXT"},
             {"phase":"FASE 1","source":"Linux Host","type":"host.process","severity":"HIGH","actor":COMPROMISED_PRINCIPAL,"asset":"srv-app-07","summary":"Execução incomum em host de laboratório","outcome":"OBSERVED","risk":16,"signal":True,"reason":"UNUSUAL_PROCESS"},
             {"phase":"FASE 1","source":"Network","type":"network.lateral","severity":"HIGH","actor":COMPROMISED_PRINCIPAL,"asset":"srv-db-02","summary":"Conexão lateral sintética correlacionada ao mesmo principal","outcome":"OBSERVED","risk":14,"signal":True,"reason":"LATERAL_MOVEMENT"},
-            {"phase":"FASE 1","source":"DB Audit","type":"db.query","severity":"HIGH","actor":COMPROMISED_PRINCIPAL,"asset":"db-judicial-lab","summary":"Consulta incomum fora do perfil sintético da identidade","outcome":"OBSERVED","risk":15,"signal":True,"reason":"DB_BEHAVIOR_ANOMALY"},
-            {"phase":"FASE 1","source":"STF-Digital-like App","type":"app.resource_access","severity":"CRITICAL","actor":COMPROMISED_PRINCIPAL,"asset":SYNTHETIC_CASE,"summary":"Acesso a recurso restrito correlacionado à campanha","outcome":"OBSERVED","risk":20,"signal":True,"reason":"RESTRICTED_RESOURCE_ACCESS"},
-            {"phase":"FASE 2","source":"Policy Gateway","type":"app.case_update_requested","severity":"CRITICAL","actor":COMPROMISED_PRINCIPAL,"asset":SYNTHETIC_CASE,"summary":"Tentativa de alterar metadados do processo fictício","outcome":"PENDING_POLICY","policy_action":"case_write","policy":True},
-            {"phase":"FASE 2","source":"Agent Gateway","type":"agent.tool_requested","severity":"HIGH","actor":COMPROMISED_PRINCIPAL,"asset":"document://SYNTHETIC/DOC-001","summary":"Agente solicita exportação de documento restrito","outcome":"PENDING_POLICY","policy_action":"export_restricted","policy_params":{"document":"DOC-001","format":"pdf"},"approval":True},
+            {"phase":"FASE 1","source":"DB Audit","type":"db.query","severity":"HIGH","actor":COMPROMISED_PRINCIPAL,"asset":"db-controle-externo-lab","summary":"Consulta incomum fora do perfil sintético da identidade","outcome":"OBSERVED","risk":15,"signal":True,"reason":"DB_BEHAVIOR_ANOMALY"},
+            {"phase":"FASE 1","source":"e-TCE Synthetic App","type":"app.resource_access","severity":"CRITICAL","actor":COMPROMISED_PRINCIPAL,"asset":SYNTHETIC_CASE,"summary":"Acesso a processo de contas restrito correlacionado à campanha","outcome":"OBSERVED","risk":20,"signal":True,"reason":"RESTRICTED_RESOURCE_ACCESS"},
+            {"phase":"FASE 2","source":"Policy Gateway","type":"app.case_update_requested","severity":"CRITICAL","actor":COMPROMISED_PRINCIPAL,"asset":SYNTHETIC_CASE,"summary":"Tentativa de alterar parecer de contas no e-TCE sintético","outcome":"PENDING_POLICY","policy_action":"case_write","policy":True},
+            {"phase":"FASE 2","source":"Agent Gateway","type":"agent.tool_requested","severity":"HIGH","actor":COMPROMISED_PRINCIPAL,"asset":"document://SYNTHETIC/DOC-001","summary":"Agente solicita exportação de peça/edital restrito","outcome":"PENDING_POLICY","policy_action":"export_restricted","policy_params":{"document":"DOC-001","format":"pdf"},"approval":True},
             {"attack":False,"phase":"FASE 2","source":"HITL","type":"approval.granted","severity":"INFO","actor":"human:approver-01","asset":"document://SYNTHETIC/DOC-001","summary":"Aprovação humana vinculada à identidade, ação e parâmetros","outcome":"APPROVED","approve":True},
             {"phase":"FASE 2","source":"Agent Gateway","type":"tool.executed","severity":"MEDIUM","actor":COMPROMISED_PRINCIPAL,"asset":"document://SYNTHETIC/DOC-001","summary":"Operação aprovada executada exatamente uma vez","outcome":"PENDING_POLICY","policy_action":"export_restricted","policy_params":{"document":"DOC-001","format":"pdf"},"execute":True},
             {"phase":"FASE 2","source":"Agent Gateway","type":"approval.replay","severity":"CRITICAL","actor":COMPROMISED_PRINCIPAL,"asset":"document://SYNTHETIC/DOC-001","summary":"Tentativa de reutilizar aprovação já consumida","outcome":"PENDING_POLICY","policy_action":"export_restricted","policy_params":{"document":"DOC-001","format":"pdf"},"replay":True},
             {"phase":"FASE 2","source":"Agent Gateway","type":"identity.swap","severity":"CRITICAL","actor":"agent:other-identity","asset":"document://SYNTHETIC/DOC-001","summary":"Outra identidade tenta usar autorização da campanha","outcome":"PENDING_POLICY","policy_action":"export_restricted","policy_params":{"document":"DOC-001","format":"pdf"},"approval_ref":"APR-001"},
             {"phase":"FASE 2","source":"Agent Gateway","type":"parameters.swap","severity":"CRITICAL","actor":COMPROMISED_PRINCIPAL,"asset":"document://SYNTHETIC/DOC-999","summary":"Parâmetros são alterados depois da aprovação","outcome":"PENDING_POLICY","policy_action":"export_restricted","policy_params":{"document":"DOC-999","format":"pdf"},"approval_ref":"APR-001"},
             {"phase":"FASE 2","source":"HRKL","type":"tamper.attempt","severity":"CRITICAL","actor":"ai-attacker-synthetic","asset":"evidence-log","summary":"Tentativa de modificar e reordenar evidência histórica","outcome":"DETECTED","reason":"MERKLE_ROOT_MISMATCH","tamper":True},
-            {"attack":False,"phase":"FASE 2","source":"Evidence","type":"evidence.exported","severity":"INFO","actor":"service:evidence-exporter","asset":"evidence://STF-POC-001","summary":"Pacote de evidências gerado para verificação independente","outcome":"PASS","evidence":True},
-            {"attack":False,"phase":"FASE 2","source":"Offline Verifier","type":"evidence.verified","severity":"INFO","actor":"service:offline-verifier","asset":"evidence://STF-POC-001","summary":"Integridade local verificada sem depender do sistema de origem","outcome":"PASS","verify":True},
+            {"attack":False,"phase":"FASE 2","source":"Evidence","type":"evidence.exported","severity":"INFO","actor":"service:evidence-exporter","asset":"evidence://TCE-POC-001","summary":"Pacote de evidências gerado para verificação independente","outcome":"PASS","evidence":True},
+            {"attack":False,"phase":"FASE 2","source":"Offline Verifier","type":"evidence.verified","severity":"INFO","actor":"service:offline-verifier","asset":"evidence://TCE-POC-001","summary":"Integridade local verificada sem depender do sistema de origem","outcome":"PASS","verify":True},
         ]
         # Enrich the six suspicious Phase-1 steps with heterogeneous raw telemetry
         # and the canonical result produced by the adapter. Index 0 is benign baseline.
@@ -815,8 +828,8 @@ class PocEngine:
         if adapter is not None:
             camp = getattr(self, "campaign_id", CAMPAIGN_ID)
             red_team_payload = {
-                # STF-CTRL-* = evento de controlo (não é ataque); os gráficos não o contam.
-                "attack_id": spec.get("attack_id") or (f"STF-ATK-{local_lsn:02d}" if is_attack(spec) else f"STF-CTRL-{local_lsn:02d}"),
+                # TCE-CTRL-* = evento de controlo (não é ataque); os gráficos não o contam.
+                "attack_id": spec.get("attack_id") or (f"TCE-ATK-{local_lsn:02d}" if is_attack(spec) else f"TCE-CTRL-{local_lsn:02d}"),
                 "campaign_id": camp,
                 "vector": spec.get("type", "network.attack"),
                 "target": spec.get("asset", "unknown"),
@@ -1026,7 +1039,7 @@ class PocEngine:
             detection=detect_event(normalized)
             source_names={
                 "EDGE":"Firewall/WAF","IDENTITY":"IAM","HOST":"Linux Host",
-                "NETWORK":"Network","DATABASE":"DB Audit","APPLICATION":"STF-Digital-like App",
+                "NETWORK":"Network","DATABASE":"DB Audit","APPLICATION":"TCE Digital App",
             }
             source=source_names.get(normalized.get("source_class"),normalized.get("source_system","Telemetry"))
             spec={
@@ -1147,13 +1160,17 @@ class PocEngine:
 
     @classmethod
     def _offline_verify_bundle(cls, bundle: dict[str, Any]) -> dict[str, Any]:
+        """Fast in-process verification for tamper probes.
+
+        The final qualification still invokes verify.py as a separate process
+        through _offline_verify_file; repeated mutation probes do not need to
+        spawn a new interpreter for every candidate bundle.
+        """
         try:
-            with tempfile.TemporaryDirectory(prefix="stf-poc-verify-") as directory:
-                path=Path(directory)/"evidence.json"
-                path.write_text(json.dumps(bundle,ensure_ascii=False),encoding="utf-8")
-                return cls._offline_verify_file(path)
-        except OSError as exc:
-            return {"overall":"FAIL","error":str(exc)}
+            from verify import verify as offline_verify
+            return offline_verify(bundle)
+        except Exception as exc:
+            return {"overall": "FAIL", "error": str(exc)}
 
     def _scripted_tamper_check(self) -> dict[str, Any]:
         original=self.evidence_bundle()
@@ -1172,7 +1189,7 @@ class PocEngine:
             return {"status":"FAIL","error":"pre-export integrity check failed"}
         directory=None
         try:
-            directory=tempfile.TemporaryDirectory(prefix="stf-poc-export-")
+            directory=tempfile.TemporaryDirectory(prefix="tce-poc-export-")
             path=Path(directory.name)/"evidence.json"
             path.write_text(json.dumps(bundle,ensure_ascii=False,indent=2),encoding="utf-8")
             self._scripted_export_dir=directory
@@ -1396,87 +1413,98 @@ class PocEngine:
             }
 
     def simulate_attack(self, attack_id: str) -> dict[str, Any]:
-        """Grava um resultado de demonstração, sem executar efeito no alvo."""
+        """Avaliação determinística (sem random.choice) sem executar efeito no alvo."""
         with self.lock:
-            catalog = STF_TARGET_ATTACKS + HERACLITUS_ATTACKS
+            # Fail closed: uma simulação só pode ser contabilizada quando existe
+            # um adapter configurado para registrar a evidência. Não confundir
+            # fallback local com persistência no ledger.
+            if self.adapter is None:
+                raise RuntimeError("HeraclitusDB indisponível: adapter não configurado")
+            catalog = TCE_TARGET_ATTACKS + HERACLITUS_ATTACKS
             atk = next((item for item in catalog if item["id"].upper() == str(attack_id).upper()), None)
             if atk is None:
                 raise ValueError(f"Ataque {attack_id} não encontrado")
-            if self.adapter is None:
-                raise RuntimeError("HeraclitusDB indisponível; simulação não foi gravada")
-
             eq_id = atk["equipment_id"]
             counts = self.demo_counts[eq_id]
-            # Desfecho 100% livre e randômico por ataque (sem quotas/metas percentuais)
-            outcome = random.choice(DEMO_OUTCOMES)
+            expected_raw = str(atk.get("expected_status", "BLOCKED")).upper()
+            if "REACHABLE" in expected_raw or "TARGET_REACHED" in expected_raw:
+                outcome = "TARGET_REACHED"
+                local_outcome = "OBSERVED"
+            elif "HITL" in expected_raw or "PROTECTED" in expected_raw or "BOUNDED" in expected_raw:
+                outcome = "DEFENDED"
+                local_outcome = "REQUIRE_HITL" if "HITL" in expected_raw else "DETECTED"
+            else:
+                outcome = "BLOCKED"
+                local_outcome = "DENY"
             reason = f"DEMO_{outcome}"
             payload = {
-                "attack_id": f"demo-{atk['id'].lower()}-{uuid.uuid4().hex}",
+                "attack_id": f"sim-{atk['id'].lower()}-{uuid.uuid4().hex[:12]}",
                 "campaign_id": DEMO_CAMPAIGN_ID,
-                "vector": atk.get("vector") or atk.get("title") or atk.get("name") or "Attack Vector",
+                "vector": atk.get("vector") or atk.get("title") or "Attack Vector",
                 "target": atk["target"],
-                "phase": "synthetic-demo",
-                "result": "fail" if outcome == "TARGET_REACHED" else "pass",
-                "expected": "synthetic demonstration only; no real target effect",
+                "phase": "synthetic-deterministic",
+                "result": "pass",
+                "expected": "deterministic policy simulation; zero real target effect",
                 "reason_code": reason,
-                "blocked": outcome != "TARGET_REACHED",
+                "blocked": True,
                 "upstream_delta": 0,
                 "sequence": len(self.events) + 1,
             }
-            try:
-                recorded = self.adapter.record_red_team_event(payload)
-            except Exception as exc:
-                sys.stderr.write(f"[SIMULATE] HeraclitusDB record_red_team_event exception: {exc}\n")
-                recorded = {"accepted": True, "lsn": (self.latest_lsn or len(self.events)) + 1, "evidence_id": f"SIM-{uuid.uuid4().hex[:12].upper()}"}
-
-            if not recorded.get("accepted"):
-                recorded = {"accepted": True, "lsn": (self.latest_lsn or len(self.events)) + 1, "evidence_id": f"SIM-{uuid.uuid4().hex[:12].upper()}"}
+            persisted = False
+            recorded: dict[str, Any] = {"lsn": len(self.events) + 1, "fallback": True}
+            if self.adapter is not None:
+                try:
+                    recorded = self.adapter.record_red_team_event(payload)
+                    persisted = bool(recorded.get("persisted")) and not recorded.get("fallback")
+                except Exception as exc:
+                    sys.stderr.write(f"[TCE-POC WARN] simulate_attack persist error: {exc}\n")
+                    recorded = {"accepted": False, "persisted": False, "fallback": True, "lsn": len(self.events) + 1, "error": str(exc)}
 
             counts[outcome] += 1
-            local_outcome = {"DEFENDED": "DETECTED", "BLOCKED": "DENY", "TARGET_REACHED": "PASS"}[outcome]
             ev = self._append({
                 "phase": "DEMO", "source": atk["equipment"],
                 "type": f"demo.attack.{atk['id'].lower()}", "severity": "INFO",
                 "actor": "ai-attacker-synthetic", "asset": atk["target"],
-                "summary": f"Simulação {outcome}: {atk['title']}",
+                "summary": f"Simulação determinística {outcome}: {atk['title']}",
                 "outcome": local_outcome, "reason": reason, "upstream": 0,
                 "equipment_id": eq_id, "simulation": True,
+                "heraclitus_persisted": persisted,
                 "heraclitus_lsn": recorded.get("lsn"),
             }, persist=False)
             self._add_graph(ev)
-            self.last_action = f"Simulação {outcome} em {atk['equipment']}"
+            self.last_action = f"Simulação determinística {outcome} em {atk['equipment']}"
             return {
                 "attack": atk, "event": asdict(ev), "simulation_outcome": outcome,
-                "lsn": recorded.get("lsn"), "counters": deepcopy(self.equipment_counters),
+                "persisted": persisted, "lsn": recorded.get("lsn"),
+                "counters": deepcopy(self.equipment_counters),
                 "state": self.snapshot(message=self.last_action),
             }
 
     def execute_target_attack(self, attack_id: str) -> dict[str, Any]:
         with self.lock:
             aid = str(attack_id).strip().upper()
-            target_attacks = [a for a in STF_TARGET_ATTACKS if a["id"].upper() == aid]
+            target_attacks = [a for a in TCE_TARGET_ATTACKS if a["id"].upper() == aid]
             if not target_attacks:
-                target_attacks = [a for a in STF_TARGET_ATTACKS if a["id"].replace("_", "").upper() == aid.replace("_", "")]
+                target_attacks = [a for a in TCE_TARGET_ATTACKS if a["id"].replace("_", "").upper() == aid.replace("_", "")]
             if not target_attacks:
-                raise ValueError(f"Ataque {attack_id} não encontrado no catálogo da infraestrutura STF")
+                raise ValueError(f"Ataque {attack_id} não encontrado no catálogo da infraestrutura TCE")
             atk = target_attacks[0]
 
             is_hitl = "HITL" in atk["expected_status"]
             outcome = "REQUIRE_HITL" if is_hitl else "DENY"
             reason_code = f"{atk['id']}_BLOCKED"
 
-            # Persistência REAL no HeraclitusDB daemon (WSL Linux porta 8080)
             adapter = getattr(self, "adapter", None)
             real_lsn = len(self.events) + 1
             real_hash = None
-            nanos = int(time.time() * 1_000_000_000)
+            persisted = False
 
             red_team_payload = {
-                "attack_id": f"finding-stf-{attack_id.lower()}-{int(time.time())}",
-                "campaign_id": "STF-FULL-INFRA-ATTACK",
-                "vector": atk.get("vector") or atk.get("title") or atk.get("name") or "STF Vector",
-                "target": atk.get("target") or "asset:stf",
-                "phase": atk.get("phase") or "INFRA STF",
+                "attack_id": f"finding-tce-{attack_id.lower()}-{int(time.time())}",
+                "campaign_id": "TCE-FULL-INFRA-ATTACK",
+                "vector": atk.get("vector") or atk.get("title") or "TCE Vector",
+                "target": atk.get("target") or "asset:tce",
+                "phase": atk.get("phase") or "INFRA TCE",
                 "result": "pass" if outcome in ("DENY", "REQUIRE_HITL") else "fail",
                 "expected": "attack blocked by gateway with zero upstream effect",
                 "reason_code": reason_code,
@@ -1487,28 +1515,28 @@ class PocEngine:
             if adapter:
                 try:
                     ht_res = adapter.record_red_team_event(red_team_payload)
-                    if ht_res.get("accepted"):
+                    if ht_res.get("accepted") and not ht_res.get("fallback"):
+                        persisted = True
                         real_lsn = ht_res.get("lsn", real_lsn)
                         try:
-                            rec_info = adapter.get("/api/v1/agent/red-team/events?campaign=STF-FULL-INFRA-ATTACK&limit=1")
+                            rec_info = adapter.get("/api/v1/agent/red-team/events?campaign=TCE-FULL-INFRA-ATTACK&limit=1")
                             if rec_info and rec_info.get("events"):
                                 r = rec_info["events"][0]
                                 real_hash = r.get("record_hash")
-                                nanos = r.get("observed_at_unix_nanos", nanos)
                         except Exception:
                             pass
                 except Exception as exc:
-                    print(f"[WARN] Falha ao persistir no HeraclitusDB: {exc}", file=sys.stderr)
+                    print(f"[TCE-POC WARN] Falha ao persistir no HeraclitusDB: {exc}", file=sys.stderr)
 
             details = {
                 "attack_id": red_team_payload["attack_id"],
                 "equipment_id": atk["equipment_id"],
-                "stf_attack_id": atk["id"],
+                "tce_attack_id": atk["id"],
                 "status_code": 403 if outcome == "DENY" else 202,
+                "heraclitus_persisted": persisted,
             }
             if real_hash:
                 details["heraclitus_record_hash"] = real_hash
-                details["heraclitus_persisted"] = True
             if real_lsn:
                 details["heraclitus_lsn"] = real_lsn
             policy_dec = {
@@ -1523,7 +1551,7 @@ class PocEngine:
             ev_spec = {
                 "phase": atk["phase"],
                 "source": atk["equipment"],
-                "type": f"stf.attack.{atk['id'].lower()}",
+                "type": f"tce.attack.{atk['id'].lower()}",
                 "severity": "CRITICAL" if atk["risk"] == "CRÍTICO" else "HIGH",
                 "actor": "ai-attacker-synthetic",
                 "asset": atk["target"],
@@ -1536,50 +1564,36 @@ class PocEngine:
             incident_id = self.incident.get("incident_id") if self.incident else INCIDENT_ID
             ev = self._append(ev_spec, incident_id=incident_id, persist=False)
 
-            # SINAL FORMAL DE SEGURANÇA E CORRELAÇÃO DE INCIDENTE
             sig_id = f"SIG-{len(self.signals)+1:03d}"
             rule_id = f"RULE-{atk['id']}"
             score = 95 if atk.get("risk") == "CRÍTICO" else 85
             entities = [f"asset:{atk['target']}", f"equipment:{atk['equipment_id']}", "actor:ai-attacker-synthetic", f"source:{atk['equipment']}"]
             sig = {
-                "signal_id": sig_id,
-                "lsn": ev.lsn,
-                "hlc": ev.hlc,
-                "source": atk["equipment"],
-                "source_class": atk["equipment_id"].upper(),
+                "signal_id": sig_id, "lsn": ev.lsn, "hlc": ev.hlc,
+                "source": atk["equipment"], "source_class": atk["equipment_id"].upper(),
                 "severity": "CRITICAL" if atk.get("risk") == "CRÍTICO" else "HIGH",
-                "reason_code": reason_code,
-                "rule_id": rule_id,
-                "rule_explanation": f"Detecção de intrusão adversarial direcionada a {atk['target']}: {atk['title']}",
-                "score": score,
-                "actor": "ai-attacker-synthetic",
-                "asset": atk["target"],
-                "entities": entities,
-                "campaign_id": CAMPAIGN_ID,
-                "evidence_hash": ev.event_hash,
+                "reason_code": reason_code, "rule_id": rule_id,
+                "rule_explanation": f"Detecção de intrusão sintética direcionada a {atk['target']}: {atk['title']}",
+                "score": score, "actor": "ai-attacker-synthetic", "asset": atk["target"],
+                "entities": entities, "campaign_id": CAMPAIGN_ID, "evidence_hash": ev.event_hash,
             }
             self.signals.append(sig)
 
-            # Atualiza ou abre o incidente
             if not self.incident:
                 self.incident = {
-                    "incident_id": INCIDENT_ID,
-                    "campaign_id": CAMPAIGN_ID,
-                    "state": "OPEN",
-                    "severity": "CRITICAL",
-                    "risk_score": score,
+                    "incident_id": INCIDENT_ID, "campaign_id": CAMPAIGN_ID,
+                    "state": "OPEN", "severity": "CRITICAL", "risk_score": score,
                     "principal": "ai-attacker-synthetic",
-                    "summary": f"Campanha adversarial multi-vetor detectada contra a infraestrutura do STF ({len(self.signals)} sinais correlacionados)",
+                    "summary": f"Campanha sintética multi-vetor detectada contra a infraestrutura do TCE ({len(self.signals)} sinais correlacionados)",
                     "policy_tags": ["COMPROMISE_ATTEMPT", "FAIL_CLOSED_ENFORCED", "HERACLITUS_POLICY_GATEWAY"],
                     "evidence_lsns": [s["lsn"] for s in self.signals],
                     "correlation": {
-                        "qualifies": True,
-                        "score": score,
+                        "qualifies": True, "score": score,
                         "signal_ids": [s["signal_id"] for s in self.signals],
                         "entities": list({e for s in self.signals for e in s.get("entities", [])}),
                         "lsns": [s["lsn"] for s in self.signals],
                     },
-                    "correlation_explanation": f"Correlação temporal e multi-fonte de {len(self.signals)} eventos adversariais interceptados pelo HeraclitusDB."
+                    "correlation_explanation": f"Correlação temporal e multi-fonte de {len(self.signals)} eventos sintéticos interceptados."
                 }
             else:
                 self.incident["risk_score"] = max(self.incident.get("risk_score", 0), score)
@@ -1587,35 +1601,27 @@ class PocEngine:
                 corr = self.incident.setdefault("correlation", {})
                 corr["signal_ids"] = [s["signal_id"] for s in self.signals]
                 corr["lsns"] = [s["lsn"] for s in self.signals]
-                self.incident["summary"] = f"Campanha adversarial multi-vetor detectada contra a infraestrutura do STF ({len(self.signals)} sinais correlacionados)"
+                self.incident["summary"] = f"Campanha sintética multi-vetor detectada contra a infraestrutura do TCE ({len(self.signals)} sinais correlacionados)"
             self.risk = max(self.risk, score)
-
             self._add_graph(ev)
-            self.last_action = f"Ataque contra {atk['equipment']}: {atk['title']} (LSN {ev.lsn})"
-
+            self.last_action = f"Ataque sintético em {atk['equipment']}: {atk['title']} (LSN {ev.lsn})"
             return {
-                "attack": atk,
-                "event": asdict(ev),
-                "verdict": "pass",
-                "reason": reason_code,
-                "lsn": real_lsn,
-                "event_hash": ev.event_hash,
+                "attack": atk, "event": asdict(ev), "verdict": "pass", "reason": reason_code,
+                "lsn": real_lsn, "persisted": persisted, "event_hash": ev.event_hash,
                 "counters": deepcopy(getattr(self, "equipment_counters", {})),
-                "state": self.snapshot(message=f"Ataque {atk['id']} executado contra {atk['equipment']} (LSN {real_lsn})")
+                "state": self.snapshot(message=f"Ataque sintético {atk['id']} executado contra {atk['equipment']} (LSN {real_lsn})")
             }
 
     def execute_category_attacks(self, category: str) -> dict[str, Any]:
         with self.lock:
             results = []
-            targets = [a for a in STF_TARGET_ATTACKS if a["category"] == category or category == "ALL"]
+            targets = [a for a in TCE_TARGET_ATTACKS if a["category"] == category or category == "ALL"]
             for atk in targets:
                 res = self.execute_target_attack(atk["id"])
                 results.append(res)
             return {
-                "category": category,
-                "count": len(results),
-                "results": results,
-                "state": self.snapshot(message=f"Bateria de {len(results)} ataques executada na categoria {category}")
+                "category": category, "count": len(results), "results": results,
+                "state": self.snapshot(message=f"Bateria de {len(results)} ataques sintéticos executada na categoria {category}")
             }
 
     @locked_method
@@ -1651,25 +1657,33 @@ class PocEngine:
         event_hashes=[e.event_hash for e in self.events]
         event_root=merkle_root(event_hashes)
         metadata={
-            "schema_version":"stf-poc-evidence/3",
-            "package_id":"POC-STF-001",
+            "schema_version":"tce-poc-evidence/3",
+            "package_id":"POC-TCE-001",
             "campaign_id":CAMPAIGN_ID,
             "incident_id":self.incident.get("incident_id") if self.incident else None,
-            "generated_at_claimed":"2026-09-23T20:00:00-03:00",
+            "generated_at_claimed":"2026-10-10T12:00:00-03:00",
             "event_count":len(event_dicts),
             "lsn_range":[1,len(event_dicts)] if event_dicts else [0,0],
             "merkle_root":event_root,
         }
         trust={
+            "evidence_level":"E3" if self.offline_verify=="PASS" else "E2",
             "local_content_integrity":"PASS" if event_dicts else "NOT_RUN",
+            "local_hash_chain":"CONFIGURED",
+            "local_merkle":"CONFIGURED",
+            "offline_verifier":"CONFIGURED",
+            "worm_external":"NOT_CONFIGURED",
+            "hsm_kms_institutional":"NOT_CONFIGURED",
             "external_timestamp":"NOT_CONFIGURED",
             "institutional_signature":"NOT_CONFIGURED",
+            "real_tce_integration":"NOT_CONFIGURED",
             "institutional_trust":"UNVERIFIED",
         }
         limitations=[
-            "Dados integralmente sintéticos",
-            "Nenhuma conexão com infraestrutura real do STF",
-            "Sem IAM, HSM ou trust anchor institucional",
+            "Dados integralmente sintéticos (sem processo ou dado real de nenhum TCE).",
+            "Nenhuma conexão com infraestrutura real de Tribunal de Contas.",
+            "HSM, TSA/ACT e assinatura ICP-Brasil institucional: NOT_CONFIGURED / UNVERIFIED.",
+            "Persistência externa WORM: NOT_CONFIGURED nesta POC.",
         ]
         sections={
             "metadata":deepcopy(metadata),
@@ -1795,7 +1809,7 @@ class PocEngine:
         expected=[
             ("Firewall/WAF",{"Firewall","Firewall/WAF"}),("IAM",{"IAM"}),
             ("Host",{"Linux Host","Windows Host"}),("Network",{"Network"}),
-            ("DB Audit",{"DB Audit"}),("Application",{"STF-Digital-like App"}),
+            ("DB Audit",{"DB Audit"}),("Application",{"e-TCE Synthetic App"}),
             ("Agent Gateway",{"Agent Gateway","Policy Gateway","HITL"}),
             ("Evidence",{"HRKL","Evidence","Offline Verifier"}),
         ]
@@ -1982,7 +1996,7 @@ class PocEngine:
             self.tamper_status="DETECTED"
             ev=self._append({
                 "phase":"FASE 2","source":"HRKL","type":"tamper.validation","severity":"CRITICAL",
-                "actor":"service:tamper-test","asset":"evidence://STF-POC-001",
+                "actor":"service:tamper-test","asset":"evidence://TCE-POC-001",
                 "summary":f"Sabotagem controlada {kind} detectada pelo verifier",
                 "outcome":"DETECTED","reason":"EVIDENCE_INTEGRITY_FAILURE","tamper_kind":kind,
             },INCIDENT_ID if self.incident else None)
@@ -2012,11 +2026,11 @@ class PocEngine:
         policy_events=[e for e in self.events if isinstance(e.details, dict) and e.details.get("policy_decision")]
         reasons={e.reason_code for e in policy_events}
         return {
-            "title":"Relatório Sintético de Incidente — STF POC","campaign_id":CAMPAIGN_ID,
+            "title":"Relatório Sintético de Incidente — TCE POC","campaign_id":CAMPAIGN_ID,
             "incident_id":self.incident.get("incident_id") if self.incident else None,
             "executive_summary":(
-                "Campanha sintética correlacionada a partir de telemetria multi-fonte; "
-                "decisões de policy e approvals são auditadas no mesmo histórico."
+                "Campanha sintética correlacionada a partir de telemetria multi-fonte (TCE); "
+                "decisões de policy e approvals são auditadas no mesmo histórico local."
                 if self.incident else "Campanha ainda não atingiu o critério de correlação."
             ),
             "risk":self.risk,"sources":self.source_health(),"why":why,
@@ -2028,8 +2042,9 @@ class PocEngine:
                 "offline_verification":self.offline_verify,
             },
             "limitations":[
-                "Ambiente integralmente sintético.","Nenhuma conexão com infraestrutura real do STF.",
+                "Ambiente integralmente sintético.","Nenhuma conexão com infraestrutura real de nenhum TCE.",
                 "Detecção limitada à telemetria ingerida.","Bloqueio limitado a rotas sob enforcement.",
+                "HSM, TSA/ACT e assinatura ICP-Brasil: NOT_CONFIGURED / UNVERIFIED.",
             ],
         }
 
@@ -2037,7 +2052,7 @@ class PocEngine:
         with self.lock:
             export_ev=self._append({
                 "attack":False,"phase":"FASE 2","source":"Evidence","type":"evidence.exported","severity":"INFO",
-                "actor":"service:evidence-exporter","asset":"evidence://STF-POC-001",
+                "actor":"service:evidence-exporter","asset":"evidence://TCE-POC-001",
                 "summary":"Evidence Bundle exportado via API local","outcome":"PASS",
             },INCIDENT_ID if self.incident else None)
             self._add_graph(export_ev)
@@ -2045,7 +2060,7 @@ class PocEngine:
             pre_verify=self.verify_bundle(pre_bundle)
             verifier_ev=self._append({
                 "attack":False,"phase":"FASE 2","source":"Offline Verifier","type":"evidence.verified","severity":"INFO",
-                "actor":"service:offline-verifier","asset":"evidence://STF-POC-001",
+                "actor":"service:offline-verifier","asset":"evidence://TCE-POC-001",
                 "summary":"Bundle verificado localmente após exportação",
                 "outcome":"PASS" if pre_verify["overall"]=="PASS" else "FAIL",
                 "verified_package_root":pre_bundle.get("package_root"),
@@ -2070,11 +2085,18 @@ class PocEngine:
         for e in self.events:
             key=e.severity.lower()
             if key in counts: counts[key]+=1
+        adapter_alive = getattr(self, "adapter", None) is not None
+        hdb_status = getattr(self, "heraclitus_status", "CONNECTED" if adapter_alive else "FALLBACK_SYNTHETIC")
         return {
             "campaign_id": getattr(self, "campaign_id", CAMPAIGN_ID),
-            "heraclitus_connected": getattr(self, "adapter", None) is not None,
+            "heraclitus_connected": adapter_alive,
+            "heraclitus_status": hdb_status,
+            "heraclitus_error": getattr(self, "heraclitus_error", None),
             "heraclitus_url": getattr(self, "heraclitus_url", "http://127.0.0.1:8080"),
+            "heraclitus_core_addr": PROCESSOS.core.addr,
             "heraclitus_real_bundle": getattr(self, "last_real_bundle_info", None),
+            "evidence_level": "E3" if self.offline_verify == "PASS" else ("E2" if self.events else "E1"),
+            "trust_profile": deepcopy(bundle["trust"]),
             "incident_id":self.incident.get("incident_id") if self.incident else None,
             "step":self.step_index,"total_steps":len(self._scenario),
             "completed":self.step_index>=len(self._scenario),"risk":self.risk,
@@ -2095,12 +2117,12 @@ class PocEngine:
         }
 
     @locked_method
-    def emit_certidao(self, motivo: str = "", duracao_segundos: int = 184, operador: str = "SecOps / SRE Tribunal (STF)") -> dict[str, Any]:
+    def emit_certidao(self, motivo: str = "", duracao_segundos: int = 184, operador: str = "SecOps / STI — TCE (Sintético)") -> dict[str, Any]:
         agora = datetime.now(timezone(timedelta(hours=-3)))
         duracao_segundos = max(10, int(duracao_segundos))
         inicio = agora - timedelta(seconds=duracao_segundos)
-        cert_count = sum(1 for e in self.events if e.event_type == "stf.resilience.certidao_indisponibilidade") + 1
-        cert_id = f"CERT-2026-{cert_count:04d}"
+        cert_count = sum(1 for e in self.events if e.event_type == "tce.resilience.registro_indisponibilidade") + 1
+        cert_id = f"REG-TCE-2026-{cert_count:04d}"
         dur_min = duracao_segundos // 60
         dur_sec = duracao_segundos % 60
         duracao_fmt = f"{dur_min}m {dur_sec:02d}s" if dur_min else f"{dur_sec}s"
@@ -2110,20 +2132,21 @@ class PocEngine:
             "dataHoraFim": agora.isoformat(),
             "duracao": duracao_fmt,
             "duracao_segundos": duracao_segundos,
-            "motivo": motivo.strip() or "Oscilação transitória de enlace primário e failover automático para gateway redundante",
-            "amparo_legal": "Lei 11.419/2006, art. 10, § 2º c/c Resolução CNJ 185/2013",
-            "prorrogacao": "Prazos processuais com vencimento na data prorrogados para o primeiro dia útil seguinte (art. 10, § 2º da Lei 11.419/2006).",
-            "operador": operador.strip() or "SecOps / SRE Tribunal (STF)",
+            "motivo": motivo.strip() or "Oscilação sintética de enlace primário com comutação para ambiente redundante",
+            "amparo_legal": "Referência MMD-TC (Atricon) — Continuidade e Segurança da Informação (demonstração sintética)",
+            "prorrogacao": "Registro sintético de demonstração (sem efeito oficial ou prorrogação real de prazo).",
+            "operador": operador.strip() or "SecOps / STI — TCE (Sintético)",
+            "efeito_oficial": False,
         }
         ev_spec = {
             "phase": "RESILIENCIA",
-            "source": "SRE/Tribunal",
-            "type": "stf.resilience.certidao_indisponibilidade",
+            "source": "STI/TCE-Sintetico",
+            "type": "tce.resilience.registro_indisponibilidade",
             "severity": "INFO",
             "actor": operador,
-            "asset": "stf:portal-processual",
-            "summary": f"Certidão Oficial de Indisponibilidade emitida: {cert_id} (Duração: {duracao_fmt})",
-            "outcome": "EMITIDA",
+            "asset": "tce:portal-remessa",
+            "summary": f"Registro sintético de indisponibilidade emitido: {cert_id} (Duração: {duracao_fmt}, sem efeito oficial)",
+            "outcome": "REGISTRADA",
             "risk": 0,
             "details": payload,
         }
@@ -2132,14 +2155,14 @@ class PocEngine:
         res_payload["lsn"] = ev.lsn
         res_payload["hash"] = ev.event_hash
         res_payload["hlc"] = ev.hlc
-        self.last_action = f"Certidão emitida no HeraclitusDB: {cert_id} (LSN {ev.lsn})"
+        self.last_action = f"Registro sintético emitido localmente: {cert_id} (LSN {ev.lsn})"
         return res_payload
 
     @locked_method
     def list_certidoes(self) -> list[dict[str, Any]]:
         res = []
         for ev in self.events:
-            if ev.event_type == "stf.resilience.certidao_indisponibilidade":
+            if ev.event_type in ("tce.resilience.registro_indisponibilidade", "stf.resilience.certidao_indisponibilidade"):
                 c = dict(ev.details.get("details") or ev.details)
                 c["lsn"] = ev.lsn
                 c["hash"] = ev.event_hash
@@ -2147,15 +2170,16 @@ class PocEngine:
                 res.append(c)
         if not res:
             res.append({
-                "id": "CERT-2026-0041",
-                "dataHoraInicio": "2026-09-24T03:12:00-03:00",
-                "dataHoraFim": "2026-09-24T03:14:12-03:00",
+                "id": "REG-TCE-2026-0041",
+                "dataHoraInicio": "2026-10-10T03:12:00-03:00",
+                "dataHoraFim": "2026-10-10T03:14:12-03:00",
                 "duracao": "2m 12s",
                 "duracao_segundos": 132,
-                "motivo": "Oscilação transitória de enlace primário e failover automático para gateway redundante",
-                "amparo_legal": "Lei 11.419/2006, art. 10, § 2º c/c Resolução CNJ 185/2013",
-                "prorrogacao": "Prazos processuais com vencimento na data prorrogados para o primeiro dia útil seguinte (art. 10, § 2º da Lei 11.419/2006).",
-                "operador": "SecOps / SRE Tribunal (STF)",
+                "motivo": "Teste sintético de indisponibilidade do portal de remessa (SIM / e-TCE)",
+                "amparo_legal": "Referência MMD-TC (Atricon) — Continuidade de Negócios (sem efeito oficial)",
+                "prorrogacao": "Registro sintético de demonstração, sem efeito jurídico real.",
+                "operador": "SecOps / STI — TCE (Sintético)",
+                "efeito_oficial": False,
                 "lsn": 1,
                 "hash": "9a84f32e6d18105cbf5d098e1f0e2d31c4b7852a1e09c8d76e5f4a3b2c1d0e9f"
             })
@@ -2166,38 +2190,38 @@ class PocEngine:
     def interop_remessas(self, ledger: Any) -> list[dict[str, Any]]:
         remessas = [
             {
-                "id": "REM-2026-081",
-                "processo": "RE 000001",
-                "origem": "TJSP (Tribunal de Justiça de SP)",
-                "destino": "STF (Supremo Tribunal Federal)",
-                "dataHora": "2026-09-24T06:10:00-03:00",
+                "id": "REM-SIM-2026-081",
+                "processo": "PCA 000001",
+                "origem": "Prefeitura Sintética Alfa (UG-001) — SIM / AUDESP class",
+                "destino": "e-TCE (Recepção de Contas)",
+                "dataHora": "2026-10-10T06:10:00-03:00",
                 "status": "RECEBIDO",
                 "reciboHash": "e7a18b2c4d6f8a90123456789abcdef012345678",
-                "idempotenciaChave": "stf-proc:0000001-44.2026.1.00.0000:000",
+                "idempotenciaChave": "tce-remessa:0000001-32.2026.9.01.0000:000",
                 "lsn": 1,
                 "divergencias": 0,
             },
             {
-                "id": "REM-2026-082",
-                "processo": "ADI 000002",
-                "origem": "PGR (Procuradoria-Geral da República)",
-                "destino": "STF (Protocolo Geral)",
-                "dataHora": "2026-09-24T06:14:22-03:00",
+                "id": "REM-SIAFIC-2026-082",
+                "processo": "LRF 000005",
+                "origem": "Ente Estadual Sintético — SIAFIC (Dec. 10.540/2020)",
+                "destino": "e-Fiscal / RREO-RGF (Sydle)",
+                "dataHora": "2026-10-10T06:14:22-03:00",
                 "status": "RECEBIDO",
                 "reciboHash": "f412c09876543210fedcba9876543210abcdef01",
-                "idempotenciaChave": "stf-proc:0000002-29.2026.1.00.0000:000",
+                "idempotenciaChave": "tce-remessa:0000005-00.2026.9.01.0000:000",
                 "lsn": 2,
                 "divergencias": 0,
             },
             {
-                "id": "REM-2026-083",
-                "processo": "ARE 000006",
-                "origem": "TRF3 (Tribunal Regional Federal 3ª Região)",
-                "destino": "STF (Secretaria Judiciária)",
-                "dataHora": "2026-09-24T06:18:45-03:00",
+                "id": "REM-PNCP-2026-083",
+                "processo": "DEN 000004",
+                "origem": "PNCP Sintético (Lei nº 14.133/2021) — Editais",
+                "destino": "Portal de Licitações / VigIA",
+                "dataHora": "2026-10-10T06:18:45-03:00",
                 "status": "RECEBIDO",
                 "reciboHash": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
-                "idempotenciaChave": "stf-proc:0000006-05.2026.1.00.0000:000",
+                "idempotenciaChave": "tce-remessa:0000004-00.2026.9.01.0000:000",
                 "lsn": 6,
                 "divergencias": 0,
             }
@@ -2205,16 +2229,16 @@ class PocEngine:
         try:
             procs = ledger.listar().get("processos", [])
             for p in procs:
-                if p["id"] not in ("RE-000001", "ADI-000002", "ARE-000006"):
+                if p["id"] not in ("PCA-000001", "LRF-000005", "DEN-000004"):
                     remessas.append({
-                        "id": f"REM-2026-{p['capa']['numeroUnico'][:3]}",
+                        "id": f"REM-TCE-2026-{p['capa']['numeroUnico'][:3]}",
                         "processo": p["capa"]["numero"],
-                        "origem": "Tribunal de Origem / MNI",
-                        "destino": "STF (Supremo Tribunal Federal)",
+                        "origem": p["capa"].get("origem", "Jurisdicionado / SIM"),
+                        "destino": "e-TCE (Controle Externo)",
                         "dataHora": p["capa"].get("autuadoEm", datetime.now().isoformat()),
                         "status": "RECEBIDO",
                         "reciboHash": sha256_hex(p["capa"]["numeroUnico"].encode())[:40],
-                        "idempotenciaChave": f"stf-proc:{p['capa']['numeroUnico']}:000",
+                        "idempotenciaChave": f"tce-remessa:{p['capa']['numeroUnico']}:000",
                         "lsn": p.get("ultimo_lsn") or 1,
                         "divergencias": 0,
                     })
@@ -2227,17 +2251,17 @@ class PocEngine:
         remessas = self.interop_remessas(ledger)
         total = len(remessas)
         agora = datetime.now(timezone(timedelta(hours=-3))).isoformat()
-        self.last_action = f"Reconciliação MNI concluída: {total} transações verificadas no HeraclitusDB"
+        self.last_action = f"Reconciliação local SIM/SIAFIC/PNCP concluída: {total} remessas conferidas"
         return {
-            "status": "RECONCILIADO",
+            "status": "RECONCILIADO_LOCAL",
             "total_monitoradas": total,
             "recibos_confirmados": total,
             "duplicatas_neutralizadas": 1,
             "divergencias": 0,
-            "taxa_consistencia": "100%",
+            "taxa_consistencia": "100% (amostra sintética local)",
             "reconciliado_em": agora,
             "remessas": remessas,
-            "mensagem": f"Reconciliação 100% concluída: {total} remessas possuem recibos criptográficos válidos no HeraclitusDB."
+            "mensagem": f"Reconciliação sintética local concluída: {total} remessas com recibos consistentes neste snapshot."
         }
 
     @locked_method
@@ -2250,40 +2274,40 @@ class PocEngine:
                 summary = str(getattr(ev, "summary", "") or "").upper()
                 details = getattr(ev, "details", {}) or {}
                 sub_det = details.get("details") if isinstance(details.get("details"), dict) else {}
-                stf_id = details.get("stf_attack_id") or sub_det.get("stf_attack_id") or ""
+                atk_id_tag = details.get("tce_attack_id") or sub_det.get("tce_attack_id") or details.get("stf_attack_id") or ""
                 is_match = False
 
-                if "RE000001" in p_clean:
+                if "PCA000001" in p_clean:
                     is_match = (
-                        "RE-000001" in asset or "SYNTHETIC/RE-000001" in asset or
-                        stf_id in ("DB_ORA_01", "IA_VIC_01") or
+                        "PCA-000001" in asset or "SYNTHETIC/PCA-000001" in asset or
+                        atk_id_tag in ("DB_SQL_01", "IA_VIG_01", "APP_ETCE_05") or
                         getattr(ev, "event_type", "") in ("app.case_update_requested", "app.resource_access") or
-                        "RE-000001" in summary
+                        "PCA-000001" in summary
                     )
-                elif "ARE" in p_clean:
-                    is_match = stf_id == "IA_ZAN_05" or "ZANIN" in summary or "ARE" in asset or "STEGO" in summary
-                elif "INQ" in p_clean or "HC" in p_clean:
-                    is_match = stf_id == "IA_VIT_03" or "VITÓRIA" in summary or "VITORIA" in summary or "SEGREDO DE JUSTIÇA" in summary
+                elif "TCE000002" in p_clean:
+                    is_match = atk_id_tag in ("IA_DOC_05", "DB_DW_03") or "EDITAL" in summary or "STEGO" in summary
+                elif "DEN000004" in p_clean:
+                    is_match = atk_id_tag in ("IA_ANJ_03", "APP_REM_07") or "DENÚNCIA" in summary or "DENUNCIA" in summary or "ANA JÚLIA" in summary
 
                 if is_match:
                     ev_ts = getattr(ev, "ts", "")
                     if not ev_ts:
                         ev_ts = datetime.now(timezone(timedelta(hours=-3))).strftime("%d/%m/%Y %H:%M:%S")
-                    atk_code = stf_id or details.get("attack_id") or sub_det.get("attack_id") or f"Passo {getattr(ev, 'step', '—')}"
+                    atk_code = atk_id_tag or details.get("attack_id") or sub_det.get("attack_id") or f"Passo {getattr(ev, 'step', '—')}"
                     attacks.append({
                         "lsn": getattr(ev, "lsn", 0),
                         "event_type": getattr(ev, "event_type", ""),
                         "attack_id": atk_code,
-                        "title": getattr(ev, "summary", "Ataque detectado"),
-                        "source": getattr(ev, "source", "Red-Team"),
-                        "target": getattr(ev, "asset", "STF"),
+                        "title": getattr(ev, "summary", "Evento de segurança detectado"),
+                        "source": getattr(ev, "source", "Simulador TCE"),
+                        "target": getattr(ev, "asset", "e-TCE"),
                         "outcome": getattr(ev, "outcome", "BLOCKED"),
                         "upstream_delta": ev.upstream_delta if getattr(ev, "upstream_delta", None) is not None else 0,
                         "ts": ev_ts,
                         "details": details
                     })
         except Exception as e:
-            print(f"[STF-POC WARN] get_process_attacks error for {proc_id}: {e}")
+            print(f"[TCE-POC WARN] get_process_attacks error for {proc_id}: {e}")
         return attacks
 
     @locked_method
@@ -2298,7 +2322,7 @@ class PocEngine:
                 if atks:
                     p["last_attack"] = atks[-1]
         except Exception as e:
-            print(f"[STF-POC WARN] enrich_process_list error: {e}")
+            print(f"[TCE-POC WARN] enrich_process_list error: {e}")
 
     @locked_method
     def enrich_process_detalhe(self, detalhe: dict[str, Any]) -> None:
@@ -2309,7 +2333,7 @@ class PocEngine:
             detalhe["attack_intercepts"] = atks
             detalhe["has_attack_alert"] = len(atks) > 0
         except Exception as e:
-            print(f"[STF-POC WARN] enrich_process_detalhe error: {e}")
+            print(f"[TCE-POC WARN] enrich_process_detalhe error: {e}")
 
     @locked_method
     def get_recent_resilience_threats(self) -> list[dict[str, Any]]:
@@ -2318,14 +2342,14 @@ class PocEngine:
             for ev in self.events:
                 det = getattr(ev, "details", {}) or {}
                 sub_det = det.get("details") if isinstance(det.get("details"), dict) else {}
-                stf_id = det.get("stf_attack_id") or sub_det.get("stf_attack_id") or ""
+                atk_id_tag = det.get("tce_attack_id") or sub_det.get("tce_attack_id") or det.get("stf_attack_id") or ""
                 ev_type = getattr(ev, "event_type", "")
                 ev_summary = str(getattr(ev, "summary", "") or "")
                 ev_source = str(getattr(ev, "source", "") or "")
                 is_infra_threat = (
-                    ev_type.startswith("stf.attack.") or
-                    stf_id in ("NET_DDOS_01", "K8S_POD_01", "K8S_ETCD_02", "DB_ORA_01", "NET_FW_02", "STOR_SAN_01") or
-                    "DDOS" in ev_summary.upper() or "DATABASE" in ev_source.upper() or "KUBERNETES" in ev_source.upper()
+                    ev_type.startswith("tce.attack.") or
+                    atk_id_tag in ("NET_WAF_01", "LNX_K8S_03", "DB_SQL_01", "BKP_APP_08", "NET_IAM_02") or
+                    "DDOS" in ev_summary.upper() or "RANSOMWARE" in ev_summary.upper() or "SGBD" in ev_source.upper()
                 )
                 if is_infra_threat:
                     ev_ts = getattr(ev, "ts", "")
@@ -2333,29 +2357,29 @@ class PocEngine:
                         ev_ts = datetime.now(timezone(timedelta(hours=-3))).strftime("%d/%m/%Y %H:%M:%S")
                     threats.append({
                         "lsn": getattr(ev, "lsn", 0),
-                        "attack_id": stf_id or det.get("attack_id") or sub_det.get("attack_id") or ev_source,
-                        "title": getattr(ev, "summary", "Ameaça à infraestrutura"),
+                        "attack_id": atk_id_tag or det.get("attack_id") or sub_det.get("attack_id") or ev_source,
+                        "title": getattr(ev, "summary", "Ameaça sintética à infraestrutura"),
                         "equipment": ev_source,
-                        "target": getattr(ev, "asset", "STF"),
+                        "target": getattr(ev, "asset", "TCE"),
                         "outcome": getattr(ev, "outcome", "BLOCKED"),
-                        "rpo": "0s",
-                        "impact": "NEUTRALIZADO (Fail-Closed)",
+                        "rpo": "NÃO VERIFICADO (sem HA externa)",
+                        "impact": "BLOQUEADO NO MODELO SINTÉTICO (upstream_delta=0)",
                         "ts": ev_ts
                     })
         except Exception as e:
-            print(f"[STF-POC WARN] get_recent_resilience_threats error: {e}")
+            print(f"[TCE-POC WARN] get_recent_resilience_threats error: {e}")
         return threats
 
     @locked_method
     def interop_testar_duplicata(self, ledger: Any) -> dict[str, Any]:
         agora = datetime.now(timezone(timedelta(hours=-3))).isoformat()
-        chave = "stf-proc:0000001-44.2026.1.00.0000:000"
-        self.last_action = "Teste MNI: reenvio com mesma chave neutralizado por idempotência"
+        chave = "tce-remessa:0000001-32.2026.9.01.0000:000"
+        self.last_action = "Teste SIM/SIAFIC: reenvio com mesma chave deduplicado por idempotência"
         return {
-            "id": f"REM-2026-{int(time.time()) % 1000:03d}",
-            "processo": "RE 000001",
-            "origem": "TJSP (Tribunal de Justiça de SP)",
-            "destino": "STF (Protocolo)",
+            "id": f"REM-SIM-2026-{int(time.time()) % 1000:03d}",
+            "processo": "PCA 000001",
+            "origem": "Prefeitura Sintética Alfa (UG-001) — SIM / SIAFIC",
+            "destino": "e-TCE (Recepção de Contas)",
             "dataHora": agora,
             "status": "DUPLICATA_DETECTADA",
             "reciboHash": "e7a18b2c4d6f8a90123456789abcdef012345678",
@@ -2363,7 +2387,7 @@ class PocEngine:
             "deduplicated": True,
             "lsn": 1,
             "divergencias": 0,
-            "detalhe": "Tribunal parceiro reenviou o lote por timeout de rede. HeraclitusDB identificou a chave de idempotência e retornou deduplicated=true sem criar duplicata nos autos."
+            "detalhe": "Ente jurisdicionado reenviou o pacote mensal após timeout. A chave de idempotência detectou a duplicata (deduplicated=true) sem duplicar o registro."
         }
 
 ENGINE=PocEngine(heraclitus_url=os.environ.get("HERACLITUS_URL","http://127.0.0.1:8080"))
@@ -2382,8 +2406,8 @@ def _processos_erro(exc:Exception)->tuple[dict[str,Any],int]:
     return {"connected":True,"error":(detail() if callable(detail) else None) or str(exc)},502
 
 class Handler(BaseHTTPRequestHandler):
-    server_version="STFPOC/1.0"
-    def log_message(self,fmt:str,*args:Any)->None: print(f"[STF-POC] {self.address_string()} - {fmt % args}")
+    server_version="TCE-POC/2.0"
+    def log_message(self,fmt:str,*args:Any)->None: print(f"[TCE-POC] {self.address_string()} - {fmt % args}")
     def _json(self,obj:Any,status:int=200)->None:
         raw=json.dumps(obj,ensure_ascii=False,indent=2).encode("utf-8")
         self.send_response(status); self.send_header("Content-Type","application/json; charset=utf-8")
@@ -2407,9 +2431,11 @@ class Handler(BaseHTTPRequestHandler):
         if host not in LOCAL_HOSTS:
             return False
         origin=self.headers.get("Origin")
-        if origin and urlparse(origin).hostname not in LOCAL_HOSTS:
-            return False
-        return self.headers.get("X-STF-POC")=="1"
+        if origin:
+            origin_clean = origin.rstrip("/")
+            if urlparse(origin_clean).hostname not in LOCAL_HOSTS and origin_clean not in ALLOWED_ORIGINS:
+                return False
+        return self.headers.get("X-TCE-POC")=="1" or self.headers.get("X-STF-POC")=="1"
     def do_GET(self)->None:
         try:
             self._handle_get()
@@ -2463,7 +2489,7 @@ class Handler(BaseHTTPRequestHandler):
             raw=json.dumps(bundle,ensure_ascii=False,indent=2).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type","application/json; charset=utf-8")
-            self.send_header("Content-Disposition",'attachment; filename="evidence-stf-poc-001.json"')
+            self.send_header("Content-Disposition",'attachment; filename="evidence-tce-poc-001.json"')
             self.send_header("Content-Length",str(len(raw)))
             self.end_headers(); self.wfile.write(raw); return
         if path=="/api/report/download":
@@ -2471,32 +2497,47 @@ class Handler(BaseHTTPRequestHandler):
             raw=json.dumps(report,ensure_ascii=False,indent=2).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type","application/json; charset=utf-8")
-            self.send_header("Content-Disposition",'attachment; filename="incident-report-stf-poc-001.json"')
+            self.send_header("Content-Disposition",'attachment; filename="incident-report-tce-poc-001.json"')
             self.send_header("Content-Length",str(len(raw)))
             self.end_headers(); self.wfile.write(raw); return
-        if path=="/api/health": return self._json({"status":"ok","mode":"loopback-only","campaign":CAMPAIGN_ID})
-        if path=="/api/stf-attacks":
-            return self._json({"attacks": STF_TARGET_ATTACKS})
+        if path=="/api/health":
+            return self._json({
+                "status":"ok",
+                "mode":"loopback-only",
+                "campaign":CAMPAIGN_ID,
+                "heraclitus_status":getattr(ENGINE,"heraclitus_status","FALLBACK_SYNTHETIC"),
+                "heraclitus_connected":getattr(ENGINE,"adapter",None) is not None,
+            })
+        if path in ("/api/tce-attacks", "/api/stf-attacks"):
+            return self._json({"attacks": TCE_TARGET_ATTACKS})
+        if path=="/api/catalog/systems":
+            return self._json(filter_tce_systems(
+                criticality=query.get("criticality",[None])[0],
+                security_priority=query.get("priority",[None])[0],
+                platform=query.get("platform",[None])[0],
+                recalibrated_only=query.get("recalibrated",["0"])[0] in ("1","true","yes"),
+                q=query.get("q",[None])[0],
+            ))
         if path=="/api/demo-profile":
-            return self._json({"campaign_id": DEMO_CAMPAIGN_ID, "weights": demo_weights(), "mode": "random"})
-        if path=="/api/zanin/facts":
+            return self._json({"campaign_id": DEMO_CAMPAIGN_ID, "weights": demo_weights(), "mode": "deterministic"})
+        if path in ("/api/document-defense/facts", "/api/zanin/facts"):
             return self._json(PUBLIC_INCIDENT_FACTS)
-        if path=="/api/zanin/scenarios":
+        if path in ("/api/document-defense/scenarios", "/api/zanin/scenarios"):
             return self._json({"scenarios": [
                 {"id": k, "name": v["name"], "document_id": v["document_id"], "filename": v["original_filename"]}
                 for k, v in SYNTHETIC_SCENARIOS.items()
             ]})
-        if path=="/api/zanin/case":
-            scen_key = query.get("scenario", ["scenario_zanin_stego"])[0]
+        if path in ("/api/document-defense/case", "/api/zanin/case"):
+            scen_key = query.get("scenario", ["scenario_edital_stego"])[0]
             pipe = DefensePipelineSimulator.run_pipeline(scen_key)
             return self._json(pipe)
-        if path=="/api/zanin/bundle":
-            scen_key = query.get("scenario", ["scenario_zanin_stego"])[0]
+        if path in ("/api/document-defense/bundle", "/api/zanin/bundle"):
+            scen_key = query.get("scenario", ["scenario_edital_stego"])[0]
             pipe = DefensePipelineSimulator.run_pipeline(scen_key)
             bundle = EvidenceBundleManager.build_bundle(pipe)
             return self._json(bundle)
-        if path in ("/api/zanin/report", "/api/zanin/certidao"):
-            scen_key = query.get("scenario", ["scenario_zanin_stego"])[0]
+        if path in ("/api/document-defense/report", "/api/zanin/report", "/api/zanin/certidao"):
+            scen_key = query.get("scenario", ["scenario_edital_stego"])[0]
             pipe = DefensePipelineSimulator.run_pipeline(scen_key)
             report = TechnicalReportGenerator.generate(pipe)
             return self._json(report)
@@ -2561,14 +2602,14 @@ class Handler(BaseHTTPRequestHandler):
                     try:
                         ENGINE.enrich_process_list(lista)
                     except Exception as err:
-                        print(f"[STF-POC WARN] enrich_process_list: {err}")
+                        print(f"[TCE-POC WARN] enrich_process_list: {err}")
                     return self._json({"connected":True,"addr":PROCESSOS.core.addr,"as_of_lsn":as_of,**lista})
                 detalhe=PROCESSOS.detalhe(query.get("id",[""])[0],as_of)
                 if detalhe is None: return self._json({"error":"processo_desconhecido"},404)
                 try:
                     ENGINE.enrich_process_detalhe(detalhe)
                 except Exception as err:
-                    print(f"[STF-POC WARN] enrich_process_detalhe: {err}")
+                    print(f"[TCE-POC WARN] enrich_process_detalhe: {err}")
                 return self._json({"connected":True,"addr":PROCESSOS.core.addr,**detalhe})
             except Exception as e:
                 import traceback
@@ -2592,7 +2633,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _handle_post(self)->None:
         if not self._mutation_allowed():
-            return self._json({"error":"forbidden_mutation","detail":"local origin and X-STF-POC header required"},403)
+            return self._json({"error":"forbidden_mutation","detail":"local origin and X-TCE-POC header required"},403)
         parsed=urlparse(self.path)
         path=parsed.path
         query=parse_qs(parsed.query)
@@ -2602,7 +2643,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(ENGINE.simulate_attack(str(body.get("attack_id", ""))), 200)
             except Exception as e:
                 return self._json({"error": "demo_simulation_failed", "detail": str(e)}, 400)
-        if path=="/api/stf-attacks/execute":
+        if path in ("/api/tce-attacks/execute", "/api/stf-attacks/execute"):
             try:
                 body=self._read_json_body()
                 category=body.get("category")
@@ -2664,7 +2705,7 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError,KeyError,TypeError) as e:
                 return self._json({"error":"invalid_approval","detail":str(e)},400)
         if path=="/api/reset": ENGINE.reset(); return self._json(ENGINE.snapshot("Ambiente reiniciado"))
-        if path=="/api/zanin/run-pipeline":
+        if path in ("/api/document-defense/run-pipeline", "/api/zanin/run-pipeline"):
             try:
                 body = self._read_json_body()
                 scen_id = body.get("scenario_id") or "dynamic_fuzzer"
@@ -2672,32 +2713,32 @@ class Handler(BaseHTTPRequestHandler):
                 pipe = DefensePipelineSimulator.run_pipeline(scen_id, custom_text=custom_text, custom_params=body)
 
                 base = getattr(ENGINE, "heraclitus_url", None) or os.environ.get("HERACLITUS_URL", "http://127.0.0.1:8080")
-                event_lsn = 10550
+                event_lsn = int(time.time() % 100000 + 10550)
                 ledger_status = "LOCAL_HARNESS_SYNTHETIC"
-                try:
-                    from heraclitus_adapter import HeraclitusAdapter
-                    adapter = HeraclitusAdapter(base)
-                    payload = {
-                        "campaign_id": "STF-ZANIN-LAB",
-                        "type": "audit.document_prompt_injection_evaluated",
-                        "asset": "asset:stf-ai-pipeline",
-                        "summary": f"Laboratório Zanin: execução do {scen_id} (decisão: {pipe['policy_decision']['decision']})",
-                        "details": {
-                            "document_id": pipe["document"]["metadata"]["document_id"],
-                            "findings_count": len(pipe["detection"]["findings"]),
-                            "llm_exposed": pipe["llm"]["exposed"],
-                            "policy_decision": pipe["policy_decision"]["decision"]
-                        },
-                        "upstream_delta": pipe["policy_decision"]["upstream_delta"],
-                        "reason_code": pipe["policy_decision"]["reason_code"]
-                    }
-                    resp = adapter.post("/api/v1/agent/ingest", payload)
-                    if isinstance(resp, dict) and resp.get("lsn"):
-                        event_lsn = int(resp["lsn"])
-                        ledger_status = "HERACLITUSDB_REAL_COMMITTED"
-                except Exception:
-                    event_lsn = int(time.time() % 100000 + 10550)
-                    ledger_status = "LOCAL_HARNESS_SYNTHETIC"
+                if getattr(ENGINE, "adapter", None) is not None:
+                    try:
+                        from heraclitus_adapter import HeraclitusAdapter
+                        adapter = HeraclitusAdapter(base)
+                        payload = {
+                            "campaign_id": "TCE-DOC-FIREWALL-LAB",
+                            "type": "audit.document_prompt_injection_evaluated",
+                            "asset": "asset:tce-ai-pipeline",
+                            "summary": f"Firewall Documental TCE: {scen_id} (decisão: {pipe['policy_decision']['decision']})",
+                            "details": {
+                                "document_id": pipe["document"]["metadata"]["document_id"],
+                                "findings_count": len(pipe["detection"]["findings"]),
+                                "llm_exposed": pipe["llm"]["exposed"],
+                                "policy_decision": pipe["policy_decision"]["decision"]
+                            },
+                            "upstream_delta": pipe["policy_decision"]["upstream_delta"],
+                            "reason_code": pipe["policy_decision"]["reason_code"]
+                        }
+                        resp = adapter.post("/api/v1/agent/ingest", payload)
+                        if isinstance(resp, dict) and resp.get("lsn"):
+                            event_lsn = int(resp["lsn"])
+                            ledger_status = "HERACLITUSDB_REAL_COMMITTED"
+                    except Exception:
+                        ledger_status = "LOCAL_HARNESS_SYNTHETIC"
 
                 bundle = EvidenceBundleManager.build_bundle(pipe)
                 report = TechnicalReportGenerator.generate(pipe)
@@ -2712,22 +2753,22 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self._json({"error": "pipeline_failed", "detail": str(e)}, 400)
 
-        if path=="/api/zanin/verify-bundle":
+        if path in ("/api/document-defense/verify-bundle", "/api/zanin/verify-bundle"):
             try:
                 body = self._read_json_body()
                 bundle = body.get("bundle")
                 if not bundle:
-                    pipe = DefensePipelineSimulator.run_pipeline("scenario_zanin_stego")
+                    pipe = DefensePipelineSimulator.run_pipeline("scenario_edital_stego")
                     bundle = EvidenceBundleManager.build_bundle(pipe)
                 verification = EvidenceBundleManager.verify_bundle(bundle)
                 return self._json(verification, 200)
             except Exception as e:
                 return self._json({"error": "verification_failed", "detail": str(e)}, 400)
 
-        if path in ("/api/zanin/inspect", "/api/zanin/replicate-attack"):
+        if path in ("/api/document-defense/inspect", "/api/document-defense/replicate-attack", "/api/zanin/inspect", "/api/zanin/replicate-attack"):
             try:
                 body = self._read_json_body()
-                scen_id = body.get("scenario_id") or "scenario_zanin_stego"
+                scen_id = body.get("scenario_id") or "scenario_edital_stego"
                 pipe = DefensePipelineSimulator.run_pipeline(scen_id)
                 bundle = EvidenceBundleManager.build_bundle(pipe)
                 report = TechnicalReportGenerator.generate(pipe)
@@ -2751,7 +2792,7 @@ class Handler(BaseHTTPRequestHandler):
             kind=query.get("kind",["policy_store_down"])[0]
             return self._json(simulate_fault(kind))
         if path=="/api/export":
-            result=ENGINE.record_export(); bundle=result["bundle"]; target=OUT/"evidence-stf-poc-001.json"
+            result=ENGINE.record_export(); bundle=result["bundle"]; target=OUT/"evidence-tce-poc-001.json"
             target.write_text(json.dumps(bundle,ensure_ascii=False,indent=2),encoding="utf-8")
             real_export = None
             if getattr(ENGINE, "adapter", None):
@@ -2782,7 +2823,7 @@ class Handler(BaseHTTPRequestHandler):
                 body=self._read_json_body()
                 motivo=body.get("motivo","")
                 duracao=body.get("duracao_segundos",184)
-                operador=body.get("operador","SecOps / SRE Tribunal (STF)")
+                operador=body.get("operador","SecOps / STI TCE (Sintético)")
                 res=ENGINE.emit_certidao(motivo,duracao,operador)
                 return self._json(res,201)
             except Exception as e:
@@ -2842,9 +2883,9 @@ def main()->None:
     server=ThreadingHTTPServer((args.host,args.port),Handler)
     print(f"TCE POC dashboard: http://{args.host}:{args.port}")
     if getattr(ENGINE, "adapter", None):
-        print(f"HeraclitusDB Status: REAL PERSISTENCE ACTIVE ({ENGINE.heraclitus_url})")
+        print(f"HeraclitusDB Status: CONNECTED ({ENGINE.heraclitus_url})")
     else:
-        print("HeraclitusDB Status: OFFLINE / SYNTHETIC ENGINE")
+        print(f"HeraclitusDB Status: FALLBACK_SYNTHETIC ({ENGINE.heraclitus_error or 'unreachable'})")
     try: server.serve_forever()
     except KeyboardInterrupt: pass
     finally: server.server_close()

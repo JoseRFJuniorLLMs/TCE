@@ -1,4 +1,4 @@
-"""Explainable deterministic detection rules for STF POC."""
+"""Explainable deterministic detection rules for TCE POC."""
 from __future__ import annotations
 from dataclasses import dataclass,asdict
 from typing import Any

@@ -213,7 +213,7 @@ class PocEngineTests(unittest.TestCase):
 
     def test_certidoes_emitir_e_listar(self):
         cert = self.e.emit_certidao("Teste de indisponibilidade programada", 184)
-        self.assertTrue(cert["id"].startswith("CERT-2026-"))
+        self.assertTrue(cert["id"].startswith("REG-TCE-2026-"))
         self.assertIn("hash", cert)
         self.assertIn("lsn", cert)
         self.assertEqual(cert["duracao"], "3m 04s")
@@ -221,13 +221,13 @@ class PocEngineTests(unittest.TestCase):
         self.assertTrue(any(c["id"] == cert["id"] for c in certs))
         # Verifica se o evento está gravado na cadeia de evidências
         ev = self.e.events[-1]
-        self.assertEqual(ev.event_type, "stf.resilience.certidao_indisponibilidade")
+        self.assertEqual(ev.event_type, "tce.resilience.registro_indisponibilidade")
         self.assertEqual(ev.event_hash, cert["hash"])
 
     def test_interop_reconciliar_e_duplicata(self):
         mock_ledger = type("MockLedger", (), {"listar": lambda self: {"processos": []}})()
         reconcil = self.e.interop_reconciliar(mock_ledger)
-        self.assertEqual(reconcil["status"], "RECONCILIADO")
+        self.assertEqual(reconcil["status"], "RECONCILIADO_LOCAL")
         self.assertGreaterEqual(reconcil["total_monitoradas"], 3)
         dup = self.e.interop_testar_duplicata(mock_ledger)
         self.assertTrue(dup["deduplicated"])
@@ -258,7 +258,7 @@ class DesfechoUnicoTests(unittest.TestCase):
         engine = mod.PocEngine()
         adapter = Adapter()
         engine.adapter = adapter
-        for attack_id in ("NET_WAF_01", "DB_ORA_01", "H01"):
+        for attack_id in ("NET_WAF_01", "IA_ANJ_03", "H01"):
             results = [engine.simulate_attack(attack_id) for _ in range(10)]
             eq_id = results[0]["attack"]["equipment_id"]
             self.assertEqual(sum(engine.demo_counts[eq_id].values()), 10)

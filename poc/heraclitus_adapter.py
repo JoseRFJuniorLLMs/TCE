@@ -109,13 +109,18 @@ class HeraclitusAdapter:
             raise
 
     def record_red_team_event(self,event_data:dict)->dict:
-        """Persiste um evento real de ataque/telemetria no log HRKL v6 do HeraclitusDB com fallback resiliente."""
+        """Tenta persistir evento no HRKL v6 do HeraclitusDB; nunca mascara falha como aceito."""
         try:
-            return self.post("/api/v1/agent/red-team/events",event_data)
+            res = self.post("/api/v1/agent/red-team/events",event_data)
+            if isinstance(res, dict):
+                res.setdefault("persisted", True)
+                res.setdefault("fallback", False)
+            return res
         except Exception as exc:
             self._offline_until = time.time() + 10.0
             return {
-                "accepted": True,
+                "accepted": False,
+                "persisted": False,
                 "lsn": int(event_data.get("sequence") or 1),
                 "fallback": True,
                 "error": str(exc)
